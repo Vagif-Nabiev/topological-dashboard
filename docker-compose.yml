@@ -1,0 +1,19 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    volumes:
+      - ./backend:/app
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONPATH=/app
+      - KAGGLE_CONFIG_DIR=/root/.kaggle
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+# frontend service will be added in Monday's phase

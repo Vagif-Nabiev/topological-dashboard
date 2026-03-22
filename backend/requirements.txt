@@ -1,0 +1,10 @@
+pandas
+numpy
+mlxtend
+networkx
+fastapi
+uvicorn
+python-multipart
+scikit-learn
+kaggle
+python-dotenv

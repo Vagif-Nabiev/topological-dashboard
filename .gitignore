@@ -1,0 +1,37 @@
+# Data
+backend/data/raw/*.csv
+backend/data/processed/*.csv
+*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.venv
+env/
+venv/
+ENV/
+.pytest_cache/
+
+# Docker
+.docker/
+
+# Node/React (for upcoming frontend)
+node_modules/
+build/
+dist/
+.eslintcache
+
+# IDEs
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Reports/Artifacts
+reports/artifacts/*.png
+reports/artifacts/*.jpg
+reports/artifacts/*.pdf
