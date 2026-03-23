@@ -58,9 +58,9 @@ topological-dashboard/
 - [x] Dockerization of the Backend Engine.
 - [x] Data Loading & Preprocessing Pipeline (Olist Dataset).
 - [x] Proof-of-Concept: RFM Analysis & Apriori Rules.
-- [ ] FastAPI Endpoint Scaffolding.
-- [ ] React UI (Dark Mode & Glassmorphism).
-- [ ] Topological Graph Integration (Cytoscape.js).
+- [x] FastAPI Endpoint Scaffolding.
+- [x] React UI (Dark Mode & Glassmorphism).
+- [x] Topological Graph Integration (Cytoscape.js).
 
 ## 🤝 Contributing
 1.  **Sync Data:** The `.csv` files are ignored by Git. Use the provided `scripts/download_data.py` (inside the Docker container) to fetch the dataset.

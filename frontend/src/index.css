@@ -1,0 +1,33 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#0A0E14] text-white;
+    /* Grid background pattern for that tactical radar look */
+    background-image: 
+      linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    background-position: center center;
+  }
+}
+
+@layer utilities {
+  .glass-panel {
+    @apply bg-white/5 backdrop-blur-md border border-white/10 rounded-xl;
+  }
+  
+  .neon-text-primary {
+    @apply text-primary drop-shadow-[0_0_8px_rgba(34,211,238,0.6)];
+  }
+
+  .neon-text-secondary {
+    @apply text-secondary drop-shadow-[0_0_8px_rgba(244,114,182,0.6)];
+  }
+  
+  .neon-text-tertiary {
+    @apply text-tertiary drop-shadow-[0_0_8px_rgba(52,211,153,0.6)];
+  }
+}
