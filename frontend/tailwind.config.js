@@ -7,19 +7,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: '#22D3EE',
-        secondary: '#F472B6',
-        tertiary: '#34D399',
+        primary: '#3B82F6', // Corporate blue
+        secondary: '#10B981', // Clean green
+        tertiary: '#F59E0B', // Warning amber
         neutral: {
-          900: '#0A0E14',
-          800: '#111827',
-          700: '#1F2937'
+          900: '#18181B', // Dark slate text
+          800: '#27272A',
+          200: '#E4E4E7', // Borders
+          100: '#F4F4F5', // App background
+          50: '#FAFAFA'   // Panel background
         }
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
-        display: ['Space Grotesk', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Fira Code', 'monospace']
+        sans: ['"IBM Plex Sans"', 'sans-serif'],
+        display: ['"IBM Plex Sans"', 'sans-serif'],
+        mono: ['"IBM Plex Mono"', 'monospace']
       }
     },
   },

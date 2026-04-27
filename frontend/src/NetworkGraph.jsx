@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react';
 import CytoscapeComponent from 'react-cytoscapejs';
 
-const NetworkGraph = () => {
+const NetworkGraph = ({ onNodeClick }) => {
   const [elements, setElements] = useState([]);
 
   useEffect(() => {
     fetch('http://localhost:8000/api/network')
       .then(res => res.json())
       .then(data => {
-        // Transform backend response into cytoscape elements format
         const cytoscapeElements = [
           ...data.nodes.map(n => ({ data: n.data })),
           ...data.edges.map(e => ({ data: e.data }))
@@ -18,80 +17,70 @@ const NetworkGraph = () => {
       .catch(err => console.error("Error fetching network:", err));
   }, []);
 
-  // UI styling based on "Command Center" aesthetic
+  // Clean Industrial Aesthetic
   const stylesheet = [
     {
       selector: 'node',
       style: {
         'label': 'data(label)',
-        'color': '#fff',
-        'font-family': 'JetBrains Mono, monospace',
+        'color': '#18181B', // Dark Slate
+        'font-family': '"IBM Plex Mono", monospace',
         'font-size': '10px',
-        'text-valign': 'center',
+        'font-weight': '600',
+        'text-valign': 'bottom',
         'text-halign': 'center',
-        // Default color if type isn't matched
-        'background-color': '#1F2937',
-        'border-width': 2,
-        'border-color': '#374151'
+        'text-margin-y': '6px',
+        'background-color': '#E4E4E7', // Light border color
+        'border-width': 1,
+        'border-color': '#A1A1AA' // Gray-400
       }
     },
     {
       selector: 'node[type = "hub"]',
       style: {
-        'background-color': '#22D3EE', // Primary
-        'width': 60,
-        'height': 60,
-        // Simulate a glow using underlay
-        'underlay-color': '#22D3EE',
-        'underlay-padding': 10,
-        'underlay-opacity': 0.3,
-        'underlay-shape': 'ellipse',
+        'background-color': '#3B82F6', // Corporate blue
+        'border-color': '#1D4ED8',
+        'border-width': 2,
+        'width': 45,
+        'height': 45,
         'font-size': '12px',
-        'font-weight': 'bold'
       }
     },
     {
       selector: 'node[type = "bridge"]',
       style: {
-        'background-color': '#F472B6', // Secondary
-        'width': 45,
-        'height': 45,
-        'underlay-color': '#F472B6',
-        'underlay-padding': 8,
-        'underlay-opacity': 0.3,
-        'underlay-shape': 'ellipse'
+        'background-color': '#10B981', // Clean green
+        'border-color': '#047857',
+        'border-width': 2,
+        'width': 35,
+        'height': 35,
       }
     },
     {
       selector: 'node[type = "community"]',
       style: {
-        'background-color': '#34D399', // Tertiary
-        'width': 50,
-        'height': 50,
-        'underlay-color': '#34D399',
-        'underlay-padding': 8,
-        'underlay-opacity': 0.2,
-        'underlay-shape': 'ellipse'
+        'background-color': '#F59E0B', // Amber
+        'border-color': '#B45309',
+        'border-width': 2,
+        'width': 40,
+        'height': 40,
       }
     },
     {
       selector: 'node[type = "transactional"]',
       style: {
-        'background-color': '#111827',
-        'border-color': '#22D3EE',
-        'border-opacity': 0.5,
-        'border-width': 2,
-        'width': 35,
-        'height': 35,
+        'background-color': '#FAFAFA',
+        'border-color': '#D4D4D8',
+        'width': 20,
+        'height': 20,
         'label': '' // hide label to reduce clutter
       }
     },
     {
       selector: 'node:hover',
       style: {
-        'underlay-opacity': 0.8,
-        'transition-property': 'underlay-opacity',
-        'transition-duration': '0.2s',
+        'border-width': 4,
+        'border-color': '#18181B',
         'cursor': 'pointer'
       }
     },
@@ -99,27 +88,27 @@ const NetworkGraph = () => {
       selector: 'edge',
       style: {
         'width': 'data(weight)',
-        'line-color': 'rgba(255, 255, 255, 0.1)',
+        'line-color': '#E4E4E7', // very subtle gray edges
         'curve-style': 'bezier',
-        'target-arrow-shape': 'none'
+        'opacity': 0.6
       }
     }
   ];
 
   return (
     <div className="w-full h-full relative">
-      <div className="absolute top-4 right-4 z-10 glass-panel p-3 flex flex-col gap-2">
+      <div className="absolute top-4 right-4 z-10 bg-white border border-neutral-200 shadow-sm p-3 flex flex-col gap-2 rounded-sm">
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-primary shadow-[0_0_8px_rgba(34,211,238,0.6)]"></div>
-          <span className="text-xs font-mono">Hub Node</span>
+          <div className="w-3 h-3 rounded-full bg-[#3B82F6]"></div>
+          <span className="text-xs font-mono font-medium text-neutral-700">Hub Node</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-secondary shadow-[0_0_8px_rgba(244,114,182,0.6)]"></div>
-          <span className="text-xs font-mono">Bridge Node</span>
+          <div className="w-3 h-3 rounded-full bg-[#10B981]"></div>
+          <span className="text-xs font-mono font-medium text-neutral-700">Bridge Node</span>
         </div>
         <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-tertiary shadow-[0_0_8px_rgba(52,211,153,0.6)]"></div>
-          <span className="text-xs font-mono">Community</span>
+          <div className="w-3 h-3 rounded-full bg-[#F59E0B]"></div>
+          <span className="text-xs font-mono font-medium text-neutral-700">Community</span>
         </div>
       </div>
 
@@ -127,30 +116,30 @@ const NetworkGraph = () => {
         elements={elements}
         stylesheet={stylesheet}
         className="w-full h-full"
+        cy={(cy) => {
+          cy.on('tap', 'node', function(evt){
+            var node = evt.target;
+            if (onNodeClick) onNodeClick(node.data());
+          });
+        }}
         layout={{
-          name: 'concentric',
+          name: 'cose',
+          idealEdgeLength: 100,
+          nodeOverlap: 20,
+          refresh: 20,
           fit: true,
-          padding: 50,
-          startAngle: 3 / 2 * Math.PI,
-          sweep: undefined,
-          clockwise: true,
-          equidistant: false,
-          minNodeSpacing: 50,
-          boundingBox: undefined,
-          avoidOverlap: true,
-          nodeDimensionsIncludeLabels: false,
-          concentric: function (node) {
-            // Place hubs in center, bridges next, transactional outer
-            if (node.data('type') === 'hub') return 3;
-            if (node.data('type') === 'community') return 2;
-            if (node.data('type') === 'bridge') return 1;
-            return 0; // transactional on outermost
-          },
-          levelWidth: function (nodes) {
-            return 1;
-          },
-          animate: true,
-          animationDuration: 500
+          padding: 30,
+          randomize: false,
+          componentSpacing: 100,
+          nodeRepulsion: 400000,
+          edgeElasticity: 100,
+          nestingFactor: 5,
+          gravity: 80,
+          numIter: 1000,
+          initialTemp: 200,
+          coolingFactor: 0.95,
+          minTemp: 1.0,
+          animate: true
         }}
       />
     </div>

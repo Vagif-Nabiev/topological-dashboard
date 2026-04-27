@@ -41,5 +41,4 @@ reports/artifacts/*.pdf
 # AI Rules and Prompt Plans (Do not push)
 /GEMINI*
 /Reference_plan.md
-/*SPRINT_PLAN.md
 /skills/
