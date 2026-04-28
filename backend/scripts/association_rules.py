@@ -4,9 +4,11 @@ import numpy as np
 def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift: float = 1.5):
     """
     Discovers frequently co-purchased product categories using a Co-occurrence Matrix.
-    NOTE: Apriori is too strict for Olist data. We use raw co-occurrences instead.
-    The min_support and min_lift parameters are kept for API compatibility,
-    but we use a raw frequency threshold (e.g. 10 shared purchases).
+    
+    Returns:
+        rules_df: DataFrame with (antecedents, consequents, co_purchase_count, lift)
+        top_category: Most frequently appearing category in strong rules
+        category_volumes: Dict of {category_name: unique_order_count} for node sizing
     """
     print("--- Running Association Rules (Co-occurrence Matrix) ---")
     
@@ -17,50 +19,59 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
               .count().unstack().reset_index().fillna(0)
               .set_index('order_id'))
     
-    # Convert counts to boolean values (1 if bought, 0 if not)
     basket_bool = (basket > 0).astype(int)
     
     print("Computing Product Co-occurrence Matrix (Dot Product)...")
-    # This matrix multiplies the transposed basket by the basket to get counts
     co_matrix = basket_bool.T.dot(basket_bool)
-    
-    # Fill diagonal with 0s (ignore self-purchases)
     np.fill_diagonal(co_matrix.values, 0)
     
     print("Filtering for meaningful connections...")
-    
     co_matrix.index.name = None
     co_matrix.columns.name = None
     
-    # Stack the matrix to get pair lists
     edges = co_matrix.stack().reset_index()
     edges.columns = ['antecedents', 'consequents', 'weight']
     
-    # Filter out 0s and apply raw frequency threshold.
-    # To guarantee a rich graph, we'll use a threshold of 10.
-    min_frequency = 10 
+    # Lowered to 5 co-purchases to capture 25-35 nodes (was 10)
+    min_frequency = 5
     rules = edges[edges['weight'] >= min_frequency].copy()
     
     if rules.empty:
         print("Warning: No co-occurrences found meeting the threshold.")
-        return {"rules_df": pd.DataFrame(), "top_category": None}
+        return {"rules_df": pd.DataFrame(), "top_category": None, "category_volumes": {}}
     
-    # Drop duplicates like (A, B) and (B, A) since this is an undirected graph
-    rules['pair'] = rules.apply(lambda row: tuple(sorted([row['antecedents'], row['consequents']])), axis=1)
+    # Deduplicate undirected pairs (A,B) == (B,A)
+    rules['pair'] = rules.apply(
+        lambda row: tuple(sorted([row['antecedents'], row['consequents']])), axis=1
+    )
     rules = rules.drop_duplicates(subset=['pair']).drop(columns=['pair'])
-    
-    # Sort by weight descending
     rules = rules.sort_values('weight', ascending=False)
+
+    # Per-category purchase volume (unique orders) — used for node sizing
+    category_volumes = df_clean.groupby('product_category_name')['order_id'].nunique()
     
-    # Rename 'weight' to 'lift' to maintain compatibility with network_builder.py
-    rules = rules.rename(columns={'weight': 'lift'})
+    # Cap at top 40 categories by purchase volume to avoid visual noise
+    all_cats = set(rules['antecedents'].tolist() + rules['consequents'].tolist())
+    top_cats = (category_volumes[category_volumes.index.isin(all_cats)]
+                .sort_values(ascending=False)
+                .head(40)
+                .index.tolist())
     
-    # Find the top cross-sell category (most frequent consequent in strong rules)
+    rules = rules[
+        rules['antecedents'].isin(top_cats) & rules['consequents'].isin(top_cats)
+    ]
+    
+    # Preserve raw count on both column names for downstream consumers
+    rules = rules.rename(columns={'weight': 'co_purchase_count'})
+    rules['lift'] = rules['co_purchase_count']  # network_builder reads 'lift'
+    
     top_category = rules['consequents'].mode()[0] if not rules.empty else None
+    cat_vol_dict = category_volumes[category_volumes.index.isin(top_cats)].to_dict()
     
-    print(f"Co-occurrence Matrix complete. Found {len(rules)} strong edges.")
+    print(f"Co-occurrence complete. {len(rules)} edges across {len(top_cats)} categories.")
     
     return {
         "rules_df": rules,
-        "top_category": top_category
+        "top_category": top_category,
+        "category_volumes": cat_vol_dict
     }

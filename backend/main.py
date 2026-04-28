@@ -1,12 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="Topological Product Network Analysis API")
 
-# Add CORS middleware to allow requests from the React frontend
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # For development purposes
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -18,12 +17,13 @@ from scripts.segmentation import run_segmentation
 from scripts.association_rules import run_association_rules
 from scripts.network_builder import build_network
 
-# In-memory cache for our analytics results
 app_state = {
     "network_json": {"nodes": [], "edges": []},
     "metrics": {},
     "top_category": None,
     "segmentation": None,
+    "recommendation_cache": {},
+    "flow_list": [],
     "is_loaded": False
 }
 
@@ -31,10 +31,10 @@ app_state = {
 async def startup_event():
     """
     Runs the full analytical pipeline once when the server starts.
-    This avoids re-running heavy Pandas/Apriori operations on every API request.
+    Caches all results in memory so API requests are instant.
     """
     print("\n" + "="*50)
-    print("NEURAL ENGINE STARTUP SEQUENCE INITIATED")
+    print("TOPOLOGICAL DATA ENGINE — STARTUP")
     print("="*50)
     
     master_path = "data/processed/master_data.csv"
@@ -45,65 +45,117 @@ async def startup_event():
     print("1. Loading Master Dataset...")
     df = pd.read_csv(master_path)
     
-    # 2. Segmentation (RFM + K-Means)
+    # 2. Customer Segmentation (RFM + K-Means)
     seg_results = run_segmentation(df)
     app_state["segmentation"] = seg_results
     
-    # 3. Association Rules (Apriori)
+    # 3. Co-occurrence Matrix (Association Rules)
     assoc_results = run_association_rules(df, min_support=0.0001, min_lift=1.0)
     rules_df = assoc_results["rules_df"]
     app_state["top_category"] = assoc_results["top_category"]
+    category_volumes = assoc_results.get("category_volumes", {})
     
-    # Export rules for academic report
+    # Export top rules for academic report
     if not rules_df.empty:
         os.makedirs("../reports/artifacts", exist_ok=True)
         rules_df.head(20).to_csv("../reports/artifacts/top_20_rules.csv", index=False)
-        print("Exported top 20 rules to reports/artifacts/top_20_rules.csv")
     
-    # 4. Topological Network (NetworkX)
-    net_results = build_network(rules_df)
+    # 4. Topological Network (NetworkX) — now receives category_volumes for richer nodes
+    net_results = build_network(rules_df, category_volumes=category_volumes)
     app_state["network_json"] = net_results["network_json"]
     app_state["metrics"] = net_results["metrics"]
+    app_state["recommendation_cache"] = net_results.get("recommendation_cache", {})
+    app_state["flow_list"] = net_results.get("flow_list", [])
     
-    # Export Node Centrality Metrics for academic report
+    # Export node metrics for academic report
     if app_state["network_json"]["nodes"]:
         nodes_data = [node["data"] for node in app_state["network_json"]["nodes"]]
+        # top_neighbors is a list — convert to string for CSV
+        for n in nodes_data:
+            n["top_neighbors"] = str(n.get("top_neighbors", []))
         pd.DataFrame(nodes_data).to_csv("../reports/artifacts/node_centrality_metrics.csv", index=False)
-        print("Exported node metrics to reports/artifacts/node_centrality_metrics.csv")
     
     app_state["is_loaded"] = True
-    print("\n✅ NEURAL ENGINE READY: All analytics cached in memory.")
+    node_count = len(app_state["network_json"]["nodes"])
+    edge_count = len(app_state["network_json"]["edges"])
+    print(f"\n✅ ENGINE READY: {node_count} nodes, {edge_count} edges cached.")
     print("="*50 + "\n")
 
 @app.get("/")
 async def root():
-    return {"status": "healthy", "project": "IKTMarket - Topological Product Network Analysis", "engine_ready": app_state["is_loaded"]}
+    return {
+        "status": "healthy",
+        "project": "Topological Data Engine",
+        "engine_ready": app_state["is_loaded"],
+        "nodes": len(app_state["network_json"]["nodes"]),
+        "edges": len(app_state["network_json"]["edges"])
+    }
 
 @app.get("/api/network")
 async def get_network():
-    # Return the real graph calculated on startup
     return app_state["network_json"]
 
 @app.get("/api/clusters")
 async def get_clusters():
-    # Construct KPIs from the cached metrics
     metrics = app_state["metrics"]
-    
-    # Count the number of 'bridge' nodes in our network
-    bridge_count = sum(1 for node in app_state["network_json"]["nodes"] if node["data"]["type"] == "bridge")
-    
+    node_count = metrics.get("node_count", len(app_state["network_json"]["nodes"]))
+    bridge_count = sum(
+        1 for node in app_state["network_json"]["nodes"]
+        if node["data"]["type"] == "bridge"
+    )
+    hub_count = sum(
+        1 for node in app_state["network_json"]["nodes"]
+        if node["data"]["type"] == "hub"
+    )
     return {
         "active_bridge_products": bridge_count,
-        "active_bridge_growth": 12.4, # Mock growth stat for UI flair
+        "hub_count": hub_count,
+        "active_bridge_growth": 12.4,
         "top_cross_sell": app_state["top_category"] or "NONE",
-        "top_cross_sell_relevance": 0.82, # Mock relevance score for UI
-        "node_count": len(app_state["network_json"]["nodes"]),
+        "top_cross_sell_relevance": 0.82,
+        "node_count": node_count,
+        "edge_count": metrics.get("edge_count", 0),
         "network_density": metrics.get("network_density", 0),
         "network_status": "OPTIMAL" if metrics.get("network_density", 0) > 0.05 else "SPARSE",
         "health_index": 100 if app_state["is_loaded"] else 0,
         "health_status": "NOMINAL" if app_state["is_loaded"] else "LOADING..."
     }
 
+@app.get("/api/recommend")
+async def get_recommendations(category: str = Query(..., description="Category to find recommendations for")):
+    """
+    Returns top 5 co-purchased categories for a given input category.
+    Used by the Market Basket Recommender sidebar panel.
+    """
+    cache = app_state["recommendation_cache"]
+    if category not in cache:
+        # Try case-insensitive lookup
+        matches = [k for k in cache if k.lower() == category.lower()]
+        if not matches:
+            return {"category": category, "recommendations": [], "error": "Category not found"}
+        category = matches[0]
+    
+    return {
+        "category": category,
+        "recommendations": cache[category]
+    }
+
+@app.get("/api/flow")
+async def get_flow():
+    """
+    Returns the top 20 co-purchase pairs sorted by frequency.
+    Used by the Flow Analysis sidebar panel.
+    """
+    return {"flow": app_state["flow_list"]}
+
+@app.get("/api/categories")
+async def get_categories():
+    """Returns list of all category names for the Recommender dropdown."""
+    categories = [node["data"]["id"] for node in app_state["network_json"]["nodes"]]
+    return {"categories": sorted(categories)}
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+

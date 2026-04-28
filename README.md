@@ -26,16 +26,18 @@ cd topological-dashboard
 ```
 
 ### 2. Configure Environment Variables
+Copy the example environment file and fill in your Kaggle API credentials:
 ```bash
 cp .env.example .env
 ```
-Edit `.env` with your Kaggle credentials:
+Edit `.env` with your Kaggle username and key:
 ```env
 KAGGLE_USERNAME=your_username
 KAGGLE_KEY=your_api_key
 ```
 
 ### 3. Spin Up the Environment
+Use Docker to build and start the application:
 ```bash
 docker-compose up --build
 ```

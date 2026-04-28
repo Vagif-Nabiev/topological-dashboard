@@ -1,109 +1,180 @@
 import pandas as pd
+import numpy as np
 import networkx as nx
 from networkx.algorithms.community import greedy_modularity_communities
 
-def build_network(rules_df: pd.DataFrame):
+def build_network(rules_df: pd.DataFrame, category_volumes: dict = None):
     """
-    Builds a topological graph from association rules and calculates centrality metrics.
+    Builds a topological graph from co-occurrence rules and calculates rich centrality metrics.
     
     Args:
-        rules_df: DataFrame containing Apriori rules (antecedents, consequents, lift)
+        rules_df: DataFrame with (antecedents, consequents, co_purchase_count, lift)
+        category_volumes: Dict of {category_name: order_count} for node sizing
         
     Returns:
-        dict: Cytoscape-compatible JSON network and network metrics.
+        dict containing:
+          - network_json: Cytoscape-compatible nodes + edges with full metadata
+          - metrics: Global network stats
+          - recommendation_cache: {category -> top 5 recommendations}
+          - flow_list: Top 20 co-purchase pairs for the Flow Analysis panel
     """
     print("--- Building Topological Network (NetworkX) ---")
     
-    # 1. Initialize Graph
+    if category_volumes is None:
+        category_volumes = {}
+    
     G = nx.Graph()
     
     if rules_df.empty:
         print("Warning: Empty rules dataframe. Returning empty network.")
-        return {"network_json": {"nodes": [], "edges": []}, "metrics": {}}
+        return {
+            "network_json": {"nodes": [], "edges": []},
+            "metrics": {},
+            "recommendation_cache": {},
+            "flow_list": []
+        }
 
-    # Add edges from rules (nodes are added automatically)
+    # --- 1. Build the graph with raw co_purchase_count as edge weight ---
     for _, row in rules_df.iterrows():
-        source = row['antecedents']
-        target = row['consequents']
-        weight = row['lift']
-        G.add_edge(source, target, weight=weight)
-        
-    # 2. Advanced Network Analysis (Centrality)
+        source = str(row['antecedents'])
+        target = str(row['consequents'])
+        count = int(row['co_purchase_count'])
+        G.add_edge(source, target, co_purchase_count=count, weight=count)
+
+    # --- 2. Centrality Metrics ---
     print("Calculating centrality metrics...")
     degree_cent = nx.degree_centrality(G)
-    betweenness_cent = nx.betweenness_centrality(G, weight='weight')
+    betweenness_cent = nx.betweenness_centrality(G, weight='weight', normalized=True)
     
-    # Find communities
+    # Raw degree count (number of connections)
+    degree_count = dict(G.degree())
+    
+    # --- 3. Community Detection ---
     print("Running community detection...")
     try:
         communities = greedy_modularity_communities(G, weight='weight')
+        community_map = {}  # node -> community index
         community_centroids = []
-        for comm in communities:
-            # The node with the highest degree in the community is considered the centroid
+        for i, comm in enumerate(communities):
             subgraph = G.subgraph(comm)
             centroid = max(nx.degree_centrality(subgraph).items(), key=lambda x: x[1])[0]
             community_centroids.append(centroid)
+            for node in comm:
+                community_map[node] = i
     except Exception as e:
         print(f"Community detection failed: {e}")
         community_centroids = []
+        community_map = {}
 
-    # Sort nodes to determine top 10% thresholds
+    # --- 4. Classification Thresholds ---
     sorted_degree = sorted(degree_cent.values(), reverse=True)
     sorted_betweenness = sorted(betweenness_cent.values(), reverse=True)
     
-    # Avoid index out of bounds if graph is very small
-    deg_threshold_idx = max(0, int(len(sorted_degree) * 0.1) - 1)
-    bet_threshold_idx = max(0, int(len(sorted_betweenness) * 0.1) - 1)
+    n = len(sorted_degree)
+    deg_threshold_idx = max(0, int(n * 0.15) - 1)   # Top 15%
+    bet_threshold_idx = max(0, int(n * 0.25) - 1)   # Top 25%
     
     deg_threshold = sorted_degree[deg_threshold_idx] if sorted_degree else 0
     bet_threshold = sorted_betweenness[bet_threshold_idx] if sorted_betweenness else 0
 
-    # 3. Format for Cytoscape.js
+    # --- 5. Log-normalized edge weight (for visual thickness, 0-10 scale) ---
+    all_counts = [G[u][v]['co_purchase_count'] for u, v in G.edges()]
+    max_log = np.log1p(max(all_counts)) if all_counts else 1.0
+
+    def log_normalized_weight(count, max_log):
+        return round((np.log1p(count) / max_log) * 10, 2)
+
+    # --- 6. Top neighbors per node (for Inspector panel) ---
+    def get_top_neighbors(node, n=5):
+        neighbors = [
+            {
+                "id": neighbor,
+                "label": neighbor,
+                "co_purchase_count": G[node][neighbor]['co_purchase_count']
+            }
+            for neighbor in G.neighbors(node)
+        ]
+        return sorted(neighbors, key=lambda x: x['co_purchase_count'], reverse=True)[:n]
+
+    # --- 7. Node size from purchase volume (14–65px range) ---
+    max_vol = max(category_volumes.values()) if category_volumes else 1
+    def node_size(cat):
+        vol = category_volumes.get(cat, 1)
+        return round(14 + (vol / max_vol) * 51, 1)
+
+    # --- 8. Format for Cytoscape.js ---
     print("Formatting for Cytoscape UI...")
     cytoscape_json = {"nodes": [], "edges": []}
-    
+
     for node in G.nodes():
-        node_type = "transactional"
-        
-        # Classification Logic
-        is_hub = degree_cent[node] >= deg_threshold and degree_cent[node] > 0
-        is_bridge = betweenness_cent[node] >= bet_threshold and betweenness_cent[node] > 0
-        
+        node_str = str(node)
+        is_hub = degree_cent[node_str] >= deg_threshold and degree_cent[node_str] > 0
+        is_bridge = betweenness_cent[node_str] >= bet_threshold and betweenness_cent[node_str] > 0
+
         if is_hub:
             node_type = "hub"
-        elif is_bridge: # If it's a hub, it stays a hub. If not, it can be a bridge.
+        elif is_bridge:
             node_type = "bridge"
-        elif node in community_centroids:
+        elif node_str in community_centroids:
             node_type = "community"
-            
+        else:
+            node_type = "transactional"
+
         cytoscape_json["nodes"].append({
             "data": {
-                "id": str(node),
-                "label": str(node),
+                "id": node_str,
+                "label": node_str.replace("_", " ").title(),
                 "type": node_type,
-                "centrality": round(degree_cent[node], 4)
+                "centrality": round(degree_cent[node_str], 4),
+                "betweenness": round(betweenness_cent[node_str], 4),
+                "degree": degree_count[node_str],
+                "purchase_count": category_volumes.get(node_str, 0),
+                "size": node_size(node_str),
+                "community": community_map.get(node_str, -1),
+                "top_neighbors": get_top_neighbors(node_str)
             }
         })
-        
+
     for u, v, data in G.edges(data=True):
+        count = data['co_purchase_count']
         cytoscape_json["edges"].append({
             "data": {
                 "source": str(u),
                 "target": str(v),
-                "weight": round(data['weight'], 2)
+                "co_purchase_count": count,
+                "weight": log_normalized_weight(count, max_log),
             }
         })
 
-    # Global Metrics
+    # --- 9. Recommendation Cache: {category -> top 5 by co_purchase_count} ---
+    recommendation_cache = {}
+    for node in G.nodes():
+        node_str = str(node)
+        neighbors = get_top_neighbors(node_str, n=5)
+        recommendation_cache[node_str] = neighbors
+
+    # --- 10. Flow List: Top 20 co-purchase pairs ---
+    edge_list = [
+        {
+            "pair": [str(u), str(v)],
+            "co_purchase_count": G[u][v]['co_purchase_count'],
+            "normalized": round(G[u][v]['co_purchase_count'] / max(all_counts) if all_counts else 0, 4)
+        }
+        for u, v in G.edges()
+    ]
+    flow_list = sorted(edge_list, key=lambda x: x['co_purchase_count'], reverse=True)[:20]
+
     density = nx.density(G)
-    
     print(f"Network build complete. Nodes: {G.number_of_nodes()}, Edges: {G.number_of_edges()}")
-    
+
     return {
         "network_json": cytoscape_json,
         "metrics": {
             "network_density": round(density, 4),
             "node_count": G.number_of_nodes(),
             "edge_count": G.number_of_edges()
-        }
+        },
+        "recommendation_cache": recommendation_cache,
+        "flow_list": flow_list
     }
+
