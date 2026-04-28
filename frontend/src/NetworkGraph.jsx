@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
 import CytoscapeComponent from 'react-cytoscapejs';
 import cytoscape from 'cytoscape';
 import fcose from 'cytoscape-fcose';
@@ -20,10 +20,16 @@ const COLORS = {
   label:        'rgba(255,255,255,0.75)',
 };
 
-const NetworkGraph = ({ onNodeClick }) => {
+const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
   const [elements, setElements] = useState([]);
   const onNodeClickRef = useRef(onNodeClick);
   onNodeClickRef.current = onNodeClick;
+
+  // Expose the cy instance to parent via ref
+  const cyInstanceRef = useRef(null);
+  useImperativeHandle(ref, () => ({
+    getCy: () => cyInstanceRef.current,
+  }));
 
   useEffect(() => {
     fetch('http://localhost:8000/api/network')
@@ -123,6 +129,15 @@ const NetworkGraph = ({ onNodeClick }) => {
         'opacity': 1,
       }
     },
+    // Tour spotlight: focal node gets a bright glow ring
+    {
+      selector: '.tour-focus',
+      style: {
+        'border-width': 6,
+        'border-color': '#FBBF24',
+        'opacity': 1,
+      }
+    },
     { selector: '.recommend-source', style: { 'border-color': '#06B6D4', 'border-width': 5, 'background-color': COLORS.hub } },
     { selector: '.recommend-target', style: { 'background-color': '#06B6D4', 'border-color': '#22D3EE', 'border-width': 3 } },
     { selector: '.recommend-edge', style: { 'line-color': '#06B6D4', 'opacity': 1, 'width': 4 } },
@@ -145,26 +160,21 @@ const NetworkGraph = ({ onNodeClick }) => {
     tile: true,
   };
 
-  /**
-   * Event binding happens HERE, directly in the cy callback.
-   * We use a custom flag on the cy instance (cy._tdeBound) to avoid double-binding.
-   * This guarantees events are bound to the LIVE cy instance, not a stale ref.
-   */
   const handleCy = (cy) => {
+    cyInstanceRef.current = cy;
+
     if (cy._tdeBound) return;
     cy._tdeBound = true;
 
     cy.on('tap', 'node', function(evt) {
       const data = evt.target.data();
-      console.log('[TDE] Node tapped:', data.id);
       if (onNodeClickRef.current) onNodeClickRef.current(data);
     });
 
     cy.on('tap', function(evt) {
       if (evt.target === cy) {
-        console.log('[TDE] Canvas tapped — deselecting');
         if (onNodeClickRef.current) onNodeClickRef.current(null);
-        cy.elements().removeClass('dimmed highlighted');
+        cy.elements().removeClass('dimmed highlighted tour-focus');
       }
     });
 
@@ -208,6 +218,8 @@ const NetworkGraph = ({ onNodeClick }) => {
       )}
     </div>
   );
-};
+});
+
+NetworkGraph.displayName = 'NetworkGraph';
 
 export default NetworkGraph;

@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play } from 'lucide-react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import NetworkGraph from './NetworkGraph'
 
@@ -237,6 +237,113 @@ function InspectorPanel({ node, onClose }) {
   );
 }
 
+// --- Tour Narration Generator ---
+// Each hub gets a unique story built from its real metrics
+function generateTourStory(nodeData) {
+  const label = (nodeData.label || nodeData.id || '').replace(/_/g, ' ');
+  const degree = nodeData.degree || 0;
+  const betweenness = nodeData.betweenness || 0;
+  const purchases = typeof nodeData.purchase_count === 'number' ? nodeData.purchase_count.toLocaleString() : '—';
+
+  // Parse top_neighbors safely
+  let neighbors = [];
+  try {
+    if (Array.isArray(nodeData.top_neighbors)) neighbors = nodeData.top_neighbors;
+    else if (typeof nodeData.top_neighbors === 'string') neighbors = JSON.parse(nodeData.top_neighbors.replace(/'/g, '"'));
+  } catch (e) { /* silent */ }
+
+  const topNeighbor = neighbors[0] ? String(neighbors[0].label || neighbors[0].id || '').replace(/_/g, ' ') : null;
+
+  // Build a contextual narrative based on the node's network role
+  if (betweenness > 0.3) {
+    return `The backbone of the marketplace. This category connects to ${degree} other product clusters and acts as the primary gateway for cross-category discovery — with ${purchases} total purchases driving the ecosystem.`;
+  } else if (degree >= 7) {
+    return `A major hub with ${degree} direct connections. ${purchases} purchases flow through this category, making it one of the most interconnected nodes in the entire network${topNeighbor ? `. Strongest affinity: ${topNeighbor}.` : '.'}`;
+  } else if (betweenness > 0.15) {
+    return `A critical bridge node. Despite ${degree} connections, it scores ${betweenness.toFixed(2)} in betweenness centrality — meaning it controls key pathways between otherwise disconnected product communities.`;
+  } else {
+    return `With ${purchases} purchases across ${degree} category connections, this node represents a significant cluster in the marketplace topology${topNeighbor ? `. Most frequently co-purchased with ${topNeighbor}.` : '.'}`;
+  }
+}
+
+// --- Tour Overlay Panel ---
+function TourOverlay({ node, step, total, onNext, onStop }) {
+  if (!node) return null;
+
+  const label = (node.label || node.id || '').replace(/_/g, ' ');
+  const typeLabel = (node.type || 'unknown').toUpperCase();
+  const degree = node.degree ?? '—';
+  const betweenness = node.betweenness ?? '—';
+  const story = generateTourStory(node);
+
+  return (
+    <motion.div
+      key={`tour-${step}`}
+      initial={{ x: 340, opacity: 0 }}
+      animate={{ x: 0, opacity: 1 }}
+      exit={{ x: 340, opacity: 0 }}
+      transition={{ type: 'spring', stiffness: 260, damping: 28 }}
+      className="w-[340px] bg-shell border-l border-border flex flex-col z-30 shadow-2xl absolute right-0 top-0 bottom-0"
+    >
+      {/* Tour header */}
+      <div className="p-4 border-b border-border">
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[10px] font-data text-terra font-bold uppercase tracking-wider">Discovery Tour</span>
+          <span className="text-[10px] font-data text-muted">{step + 1} / {total}</span>
+        </div>
+        {/* Progress dots */}
+        <div className="flex gap-1.5">
+          {Array.from({ length: total }).map((_, i) => (
+            <div
+              key={i}
+              className={`h-1 rounded-full transition-all duration-300 ${i === step ? 'bg-terra flex-[2]' : i < step ? 'bg-terra/40 flex-1' : 'bg-border flex-1'
+                }`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Narration content */}
+      <div className="p-5 flex-1 overflow-y-auto space-y-4">
+        <div>
+          <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider mb-3 uppercase bg-blue-500/15 text-blue-400">
+            {typeLabel} Node
+          </span>
+          <h1 className="font-editorial font-bold text-[28px] leading-tight text-ink">
+            {label}
+          </h1>
+        </div>
+
+        <div className="text-xs font-data text-muted uppercase tracking-wider">
+          {typeLabel} Node&nbsp;&nbsp;·&nbsp;&nbsp;Degree: {degree}&nbsp;&nbsp;·&nbsp;&nbsp;Betweenness: {betweenness}
+        </div>
+
+        <p className="text-[15px] leading-relaxed font-body text-ink/80">
+          "{story}"
+        </p>
+      </div>
+
+      {/* Tour controls */}
+      <div className="p-4 border-t border-border flex gap-2">
+        <button
+          onClick={onStop}
+          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md border border-border text-sm text-muted hover:bg-raised transition-colors"
+        >
+          <Square size={12} />
+          Stop
+        </button>
+        <button
+          onClick={onNext}
+          className="flex-1 btn-terra flex items-center justify-center gap-1.5 py-2"
+        >
+          <SkipForward size={12} />
+          {step < total - 1 ? 'Next' : 'Finish'}
+        </button>
+      </div>
+    </motion.div>
+  );
+}
+
 
 // === MAIN APP ===
 function App() {
@@ -244,6 +351,13 @@ function App() {
   const [selectedNode, setSelectedNode] = useState(null)
   const [activePanel, setActivePanel] = useState('network')
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
+
+  // Tour state
+  const [touring, setTouring] = useState(false)
+  const [tourStep, setTourStep] = useState(0)
+  const [tourNodes, setTourNodes] = useState([])
+  const tourTimerRef = useRef(null)
+  const graphRef = useRef(null)
 
   const headline = useRotatingHeadline(clusters);
 
@@ -255,8 +369,86 @@ function App() {
   }, [])
 
   const handleNodeClick = (nodeData) => {
+    if (touring) return; // Don't interrupt tour with manual clicks
     setSelectedNode(nodeData)
   }
+
+  // --- Tour: animate camera to a specific node ---
+  const focusNode = useCallback((nodeId) => {
+    const cy = graphRef.current?.getCy();
+    if (!cy) return;
+
+    const node = cy.getElementById(nodeId);
+    if (!node || node.empty()) return;
+
+    // Clear previous classes, spotlight the focal node + neighbors
+    cy.elements().removeClass('dimmed highlighted tour-focus');
+    const neighborhood = node.neighborhood().add(node);
+    cy.elements().not(neighborhood).addClass('dimmed');
+    node.addClass('tour-focus');
+    neighborhood.addClass('highlighted');
+
+    // Smooth pan + zoom to the node
+    cy.animate({
+      center: { eles: node },
+      zoom: 2.2,
+    }, {
+      duration: 800,
+      easing: 'ease-in-out-cubic',
+    });
+  }, []);
+
+  // --- Tour: start ---
+  const startTour = useCallback(() => {
+    const cy = graphRef.current?.getCy();
+    if (!cy) return;
+
+    // Collect hub nodes sorted by betweenness (most important first)
+    const hubs = cy.nodes().filter(n => n.data('type') === 'hub');
+    if (hubs.empty()) return;
+
+    const sorted = hubs.sort((a, b) => {
+      const bA = parseFloat(a.data('betweenness')) || 0;
+      const bB = parseFloat(b.data('betweenness')) || 0;
+      return bB - bA;
+    });
+
+    // Take top 5 hub nodes
+    const tourData = sorted.slice(0, 5).map(n => n.data());
+    setTourNodes(tourData);
+    setTourStep(0);
+    setTouring(true);
+    setSelectedNode(null); // Close inspector if open
+
+    // Focus on first node
+    setTimeout(() => focusNode(tourData[0].id), 100);
+  }, [focusNode]);
+
+  // --- Tour: advance to next node ---
+  const advanceTour = useCallback(() => {
+    const nextStep = tourStep + 1;
+    if (nextStep >= tourNodes.length) {
+      // Tour complete — reset
+      stopTour();
+      return;
+    }
+    setTourStep(nextStep);
+    focusNode(tourNodes[nextStep].id);
+  }, [tourStep, tourNodes, focusNode]);
+
+  // --- Tour: stop ---
+  const stopTour = useCallback(() => {
+    setTouring(false);
+    setTourStep(0);
+    setTourNodes([]);
+    if (tourTimerRef.current) clearTimeout(tourTimerRef.current);
+
+    const cy = graphRef.current?.getCy();
+    if (cy) {
+      cy.elements().removeClass('dimmed highlighted tour-focus');
+      cy.animate({ fit: { eles: cy.elements(), padding: 50 } }, { duration: 600 });
+    }
+  }, []);
 
   return (
     <div className="flex h-screen w-full bg-shell overflow-hidden">
@@ -393,23 +585,38 @@ function App() {
                 <div className="font-data text-sm font-semibold text-ink">{clusters?.network_density || '—'}</div>
               </div>
             </div>
-            <button className="btn-terra flex items-center gap-1.5 text-xs">
-              <Play size={12} />
-              Tour
+            <button
+              onClick={touring ? stopTour : startTour}
+              className={`flex items-center gap-1.5 text-xs ${touring ? 'bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-md font-semibold transition-colors' : 'btn-terra'}`}
+            >
+              {touring ? <><Square size={12} /> Stop</> : <><Play size={12} /> Tour</>}
             </button>
           </div>
         </header>
 
         {/* Graph Canvas */}
         <div className="flex-1 relative overflow-hidden">
-          <NetworkGraph onNodeClick={handleNodeClick} />
+          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} />
 
-          {/* Right-side Inspector */}
+          {/* Right-side Inspector (hidden during tour) */}
           <AnimatePresence>
-            {selectedNode && (
+            {selectedNode && !touring && (
               <InspectorPanel
                 node={selectedNode}
                 onClose={() => setSelectedNode(null)}
+              />
+            )}
+          </AnimatePresence>
+
+          {/* Tour Overlay (replaces inspector during tour) */}
+          <AnimatePresence>
+            {touring && tourNodes[tourStep] && (
+              <TourOverlay
+                node={tourNodes[tourStep]}
+                step={tourStep}
+                total={tourNodes.length}
+                onNext={advanceTour}
+                onStop={stopTour}
               />
             )}
           </AnimatePresence>
