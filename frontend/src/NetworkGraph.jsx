@@ -1,8 +1,29 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import CytoscapeComponent from 'react-cytoscapejs';
+import cytoscape from 'cytoscape';
+import fcose from 'cytoscape-fcose';
+
+// Register the fcose layout extension once
+cytoscape.use(fcose);
+
+const COLORS = {
+  hub:          '#3B82F6',
+  hubBorder:    '#60A5FA',
+  bridge:       '#0D9488',
+  bridgeBorder: '#2DD4BF',
+  community:    '#D97706',
+  commBorder:   '#FBBF24',
+  transactional:'#64748B',
+  transBorder:  '#94A3B8',
+  edgeBase:     'rgba(255,255,255,0.15)',
+  edgeStrong:   'rgba(255,255,255,0.50)',
+  label:        'rgba(255,255,255,0.75)',
+};
 
 const NetworkGraph = ({ onNodeClick }) => {
   const [elements, setElements] = useState([]);
+  const onNodeClickRef = useRef(onNodeClick);
+  onNodeClickRef.current = onNodeClick;
 
   useEffect(() => {
     fetch('http://localhost:8000/api/network')
@@ -17,131 +38,174 @@ const NetworkGraph = ({ onNodeClick }) => {
       .catch(err => console.error("Error fetching network:", err));
   }, []);
 
-  // Clean Industrial Aesthetic
   const stylesheet = [
     {
       selector: 'node',
       style: {
         'label': 'data(label)',
-        'color': '#18181B', // Dark Slate
+        'color': COLORS.label,
         'font-family': '"IBM Plex Mono", monospace',
-        'font-size': '10px',
+        'font-size': '9px',
         'font-weight': '600',
+        'text-transform': 'uppercase',
         'text-valign': 'bottom',
         'text-halign': 'center',
-        'text-margin-y': '6px',
-        'background-color': '#E4E4E7', // Light border color
-        'border-width': 1,
-        'border-color': '#A1A1AA' // Gray-400
+        'text-margin-y': 8,
+        'text-outline-color': '#1C1917',
+        'text-outline-width': 2,
+        'background-color': COLORS.transactional,
+        'border-width': 1.5,
+        'border-color': COLORS.transBorder,
+        'width': 'data(size)',
+        'height': 'data(size)',
+        'transition-property': 'opacity, border-width',
+        'transition-duration': '0.25s',
       }
     },
     {
       selector: 'node[type = "hub"]',
       style: {
-        'background-color': '#3B82F6', // Corporate blue
-        'border-color': '#1D4ED8',
-        'border-width': 2,
-        'width': 45,
-        'height': 45,
-        'font-size': '12px',
+        'background-color': COLORS.hub,
+        'border-color': COLORS.hubBorder,
+        'border-width': 2.5,
+        'font-size': '11px',
+        'text-outline-width': 3,
       }
     },
     {
       selector: 'node[type = "bridge"]',
       style: {
-        'background-color': '#10B981', // Clean green
-        'border-color': '#047857',
+        'background-color': COLORS.bridge,
+        'border-color': COLORS.bridgeBorder,
         'border-width': 2,
-        'width': 35,
-        'height': 35,
+        'font-size': '10px',
       }
     },
     {
       selector: 'node[type = "community"]',
       style: {
-        'background-color': '#F59E0B', // Amber
-        'border-color': '#B45309',
+        'background-color': COLORS.community,
+        'border-color': COLORS.commBorder,
         'border-width': 2,
-        'width': 40,
-        'height': 40,
+        'font-size': '10px',
       }
     },
     {
       selector: 'node[type = "transactional"]',
       style: {
-        'background-color': '#FAFAFA',
-        'border-color': '#D4D4D8',
-        'width': 20,
-        'height': 20,
-        'label': '' // hide label to reduce clutter
-      }
-    },
-    {
-      selector: 'node:hover',
-      style: {
-        'border-width': 4,
-        'border-color': '#18181B',
-        'cursor': 'pointer'
+        'background-color': COLORS.transactional,
+        'border-color': COLORS.transBorder,
+        'font-size': '8px',
+        'text-opacity': 0.5,
       }
     },
     {
       selector: 'edge',
       style: {
-        'width': 'data(weight)',
-        'line-color': '#E4E4E7', // very subtle gray edges
+        'width': function(ele) {
+          return Math.max(0.5, ele.data('weight') * 0.8);
+        },
+        'line-color': COLORS.edgeBase,
         'curve-style': 'bezier',
-        'opacity': 0.6
+        'opacity': 0.7,
+        'transition-property': 'opacity, line-color, width',
+        'transition-duration': '0.25s',
       }
-    }
+    },
+    { selector: '.dimmed', style: { 'opacity': 0.08 } },
+    { selector: '.highlighted', style: { 'opacity': 1 } },
+    { selector: 'node.highlighted', style: { 'border-width': 4 } },
+    {
+      selector: 'edge.highlighted',
+      style: {
+        'line-color': COLORS.edgeStrong,
+        'width': function(ele) { return Math.max(2, ele.data('weight') * 1.2); },
+        'opacity': 1,
+      }
+    },
+    { selector: '.recommend-source', style: { 'border-color': '#06B6D4', 'border-width': 5, 'background-color': COLORS.hub } },
+    { selector: '.recommend-target', style: { 'background-color': '#06B6D4', 'border-color': '#22D3EE', 'border-width': 3 } },
+    { selector: '.recommend-edge', style: { 'line-color': '#06B6D4', 'opacity': 1, 'width': 4 } },
   ];
 
+  const layoutConfig = {
+    name: 'fcose',
+    quality: 'proof',
+    animate: false,
+    randomize: true,
+    fit: true,
+    padding: 50,
+    nodeSeparation: 120,
+    idealEdgeLength: 140,
+    edgeElasticity: 0.1,
+    nodeRepulsion: 8500,
+    gravity: 0.3,
+    gravityRange: 1.8,
+    numIter: 2500,
+    tile: true,
+  };
+
+  /**
+   * Event binding happens HERE, directly in the cy callback.
+   * We use a custom flag on the cy instance (cy._tdeBound) to avoid double-binding.
+   * This guarantees events are bound to the LIVE cy instance, not a stale ref.
+   */
+  const handleCy = (cy) => {
+    if (cy._tdeBound) return;
+    cy._tdeBound = true;
+
+    cy.on('tap', 'node', function(evt) {
+      const data = evt.target.data();
+      console.log('[TDE] Node tapped:', data.id);
+      if (onNodeClickRef.current) onNodeClickRef.current(data);
+    });
+
+    cy.on('tap', function(evt) {
+      if (evt.target === cy) {
+        console.log('[TDE] Canvas tapped — deselecting');
+        if (onNodeClickRef.current) onNodeClickRef.current(null);
+        cy.elements().removeClass('dimmed highlighted');
+      }
+    });
+
+    cy.on('mouseover', 'node', function(evt) {
+      const node = evt.target;
+      const neighborhood = node.neighborhood().add(node);
+      cy.elements().not(neighborhood).addClass('dimmed');
+      neighborhood.addClass('highlighted');
+    });
+
+    cy.on('mouseout', 'node', function() {
+      cy.elements().removeClass('dimmed highlighted');
+    });
+  };
+
   return (
-    <div className="w-full h-full relative">
-      <div className="absolute top-4 right-4 z-10 bg-white border border-neutral-200 shadow-sm p-3 flex flex-col gap-2 rounded-sm">
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-[#3B82F6]"></div>
-          <span className="text-xs font-mono font-medium text-neutral-700">Hub Node</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-[#10B981]"></div>
-          <span className="text-xs font-mono font-medium text-neutral-700">Bridge Node</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="w-3 h-3 rounded-full bg-[#F59E0B]"></div>
-          <span className="text-xs font-mono font-medium text-neutral-700">Community</span>
-        </div>
+    <div className="w-full h-full relative bg-canvas canvas-dots">
+      {/* Legend */}
+      <div className="absolute top-4 right-4 z-10 bg-canvas/80 backdrop-blur-sm border border-white/10 p-3 flex flex-col gap-2 rounded-md">
+        {[
+          { color: COLORS.hub, label: 'Hub' },
+          { color: COLORS.bridge, label: 'Bridge' },
+          { color: COLORS.community, label: 'Community' },
+          { color: COLORS.transactional, label: 'Transactional' },
+        ].map(item => (
+          <div key={item.label} className="flex items-center gap-2">
+            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }}></div>
+            <span className="text-[10px] font-data font-semibold text-white/60 uppercase tracking-wider">{item.label}</span>
+          </div>
+        ))}
       </div>
 
-      <CytoscapeComponent
-        elements={elements}
-        stylesheet={stylesheet}
-        className="w-full h-full"
-        cy={(cy) => {
-          cy.on('tap', 'node', function(evt){
-            var node = evt.target;
-            if (onNodeClick) onNodeClick(node.data());
-          });
-        }}
-        layout={{
-          name: 'cose',
-          idealEdgeLength: 100,
-          nodeOverlap: 20,
-          refresh: 20,
-          fit: true,
-          padding: 30,
-          randomize: false,
-          componentSpacing: 100,
-          nodeRepulsion: 400000,
-          edgeElasticity: 100,
-          nestingFactor: 5,
-          gravity: 80,
-          numIter: 1000,
-          initialTemp: 200,
-          coolingFactor: 0.95,
-          minTemp: 1.0,
-          animate: true
-        }}
-      />
+      {elements.length > 0 && (
+        <CytoscapeComponent
+          elements={elements}
+          stylesheet={stylesheet}
+          className="w-full h-full"
+          cy={handleCy}
+          layout={layoutConfig}
+        />
+      )}
     </div>
   );
 };

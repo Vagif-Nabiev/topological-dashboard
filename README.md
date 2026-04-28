@@ -82,12 +82,13 @@ topological-dashboard/
 - [x] **Co-occurrence Matrix** product association engine (replaced Apriori)
 - [x] NetworkX graph: degree centrality, betweenness centrality, community detection
 - [x] FastAPI startup cache (full pipeline runs once on boot)
-- [x] Cytoscape.js interactive graph with `cose` physics layout
-- [x] Dynamic sidebar: Node Inspector mode activated on node click (Framer Motion)
-- [x] "Clean Industrial" UI theme (IBM Plex fonts, slate palette)
-- [ ] Full sidebar interactivity (Flow Analysis, Segmentation views)
-- [ ] Advanced filtering & graph controls
-- [ ] Richer Node Inspector with real neighbor data
+- [x] Cytoscape.js interactive graph with `fcose` community-aware layout
+- [x] Dynamic sidebar: expanding navigation with Framer Motion transitions
+- [x] "Ember Warm Shell" design system (Playfair Display, Source Sans 3, IBM Plex Mono)
+- [x] Full sidebar interactivity (Flow Analysis, Recommender panel)
+- [x] Enriched Node Inspector panel (degree, betweenness, community, neighbors)
+- [ ] Customer Segments view integration
+- [ ] Auto-pan "Discovery Tour" mode
 
 ## 🔒 Security
 

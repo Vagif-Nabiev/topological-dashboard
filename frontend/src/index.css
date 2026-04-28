@@ -4,20 +4,95 @@
 
 @layer base {
   body {
-    @apply bg-neutral-100 text-neutral-900 font-sans antialiased;
+    @apply bg-shell text-ink font-body antialiased;
+  }
+
+  /* Scrollbar styling for sidebar panels */
+  ::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #D6D3D1;
+    border-radius: 2px;
+  }
+}
+
+@layer components {
+
+  /* Warm shell card */
+  .card {
+    @apply bg-surface border border-border rounded-md;
+  }
+
+  .card:hover {
+    box-shadow: 0 2px 8px rgba(28, 25, 23, 0.08);
+  }
+
+  /* Data display tokens */
+  .data-value {
+    @apply font-data text-ink font-semibold;
+  }
+
+  .data-label {
+    @apply text-xs font-body font-semibold text-muted tracking-wider uppercase;
+  }
+
+  /* Editorial headline */
+  .headline {
+    @apply font-editorial font-bold text-ink;
+  }
+
+  /* Sidebar nav item */
+  .nav-item {
+    @apply flex items-center gap-3 px-3 py-2.5 text-muted rounded-md transition-all duration-200 text-sm font-body;
+  }
+
+  .nav-item:hover {
+    @apply bg-raised text-ink;
+  }
+
+  .nav-item.active {
+    @apply bg-raised text-terra border-l-2 border-terra font-semibold;
+  }
+
+  /* Accent button (terra) */
+  .btn-terra {
+    @apply bg-terra text-white font-body font-semibold text-sm px-4 py-2 rounded-md transition-colors duration-150;
+  }
+
+  .btn-terra:hover {
+    @apply bg-terraHover;
+  }
+
+  /* Ghost button */
+  .btn-ghost {
+    @apply bg-transparent border border-border text-muted font-body text-sm px-4 py-2 rounded-md transition-colors duration-150;
+  }
+
+  .btn-ghost:hover {
+    @apply bg-raised text-ink;
+  }
+
+  /* Flow bar (for ranked lists) */
+  .flow-bar {
+    @apply h-2 rounded-full bg-terra/20;
+  }
+
+  .flow-bar-fill {
+    @apply h-full rounded-full bg-terra transition-all duration-500;
   }
 }
 
 @layer utilities {
-  .industrial-panel {
-    @apply bg-white border border-neutral-200 shadow-sm rounded-none;
-  }
-  
-  .data-value {
-    @apply font-mono text-neutral-900 font-medium;
-  }
 
-  .data-label {
-    @apply text-xs font-semibold text-neutral-500 tracking-wider uppercase;
+  /* Dark canvas dot grid */
+  .canvas-dots {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    background-size: 20px 20px;
   }
 }

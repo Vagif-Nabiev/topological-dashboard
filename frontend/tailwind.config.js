@@ -7,22 +7,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        primary: '#3B82F6', // Corporate blue
-        secondary: '#10B981', // Clean green
-        tertiary: '#F59E0B', // Warning amber
-        neutral: {
-          900: '#18181B', // Dark slate text
-          800: '#27272A',
-          200: '#E4E4E7', // Borders
-          100: '#F4F4F5', // App background
-          50: '#FAFAFA'   // Panel background
-        }
+        // Warm Shell (UI chrome)
+        shell:       '#FAFAF9',
+        surface:     '#F5F5F4',
+        raised:      '#E7E5E4',
+        ink:         '#1C1917',
+        muted:       '#57534E',
+        border:      '#D6D3D1',
+        // Primary actions
+        terra:       '#C2410C',
+        terraHover:  '#9A3412',
+        amber:       '#F59E0B',
+        // Dark canvas (graph area)
+        canvas:      '#1C1917',
+        // Graph node colors
+        hub:         '#3B82F6',
+        bridge:      '#0D9488',
+        community:   '#D97706',
+        peripheral:  '#64748B',
+        cyan:        '#06B6D4',
       },
       fontFamily: {
-        sans: ['"IBM Plex Sans"', 'sans-serif'],
-        display: ['"IBM Plex Sans"', 'sans-serif'],
-        mono: ['"IBM Plex Mono"', 'monospace']
-      }
+        editorial: ['"Playfair Display"', 'serif'],
+        body:      ['"Source Sans 3"', 'sans-serif'],
+        data:      ['"IBM Plex Mono"', 'monospace'],
+      },
     },
   },
   plugins: [],
