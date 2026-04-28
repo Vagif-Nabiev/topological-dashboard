@@ -87,8 +87,8 @@ topological-dashboard/
 - [x] "Ember Warm Shell" design system (Playfair Display, Source Sans 3, IBM Plex Mono)
 - [x] Full sidebar interactivity (Flow Analysis, Recommender panel)
 - [x] Enriched Node Inspector panel (degree, betweenness, community, neighbors)
-- [ ] Customer Segments view integration
-- [ ] Auto-pan "Discovery Tour" mode
+- [x] Customer Segments view integration
+- [x] Auto-pan "Discovery Tour" mode
 
 ## 🔒 Security
 

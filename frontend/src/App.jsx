@@ -138,6 +138,100 @@ function RecommenderPanel() {
   );
 }
 
+// --- Customer Segments Panel ---
+function SegmentsPanel() {
+  const [segments, setSegments] = useState([]);
+  const [totalCustomers, setTotalCustomers] = useState(0);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('http://localhost:8000/api/segments')
+      .then(res => res.json())
+      .then(data => {
+        setSegments(data.segments || []);
+        setTotalCustomers(data.total_customers || 0);
+        setLoading(false);
+      })
+      .catch(() => setLoading(false));
+  }, []);
+
+  if (loading) return <div className="p-4 text-muted text-sm">Loading segments...</div>;
+  if (!segments.length) return <div className="p-4 text-muted text-sm">No segment data available.</div>;
+
+  // SVG donut chart calculations
+  const radius = 54;
+  const circumference = 2 * Math.PI * radius;
+  let cumulativeOffset = 0;
+
+  return (
+    <div className="p-4 space-y-4">
+      <h3 className="data-label">Customer Segments</h3>
+      <p className="text-[11px] text-muted font-body">
+        RFM Analysis across {totalCustomers.toLocaleString()} customers
+      </p>
+
+      {/* Donut Chart */}
+      <div className="flex justify-center py-2">
+        <div className="relative">
+          <svg width="140" height="140" viewBox="0 0 140 140">
+            {segments.map((seg, i) => {
+              const segmentLength = (seg.percentage / 100) * circumference;
+              const offset = cumulativeOffset;
+              cumulativeOffset += segmentLength;
+              return (
+                <circle
+                  key={i}
+                  cx="70" cy="70" r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth="16"
+                  strokeDasharray={`${segmentLength} ${circumference - segmentLength}`}
+                  strokeDashoffset={-offset}
+                  strokeLinecap="butt"
+                  className="transition-all duration-500"
+                  style={{ transformOrigin: 'center', transform: 'rotate(-90deg)' }}
+                />
+              );
+            })}
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="font-data text-lg font-bold text-ink">{segments.length}</span>
+            <span className="text-[9px] text-muted font-data uppercase">Clusters</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Segment Cards */}
+      <div className="space-y-2">
+        {segments.map((seg, i) => (
+          <div key={i} className="card p-3">
+            <div className="flex items-center gap-2 mb-2">
+              <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+              <span className="text-sm font-body font-semibold text-ink flex-1">{seg.name}</span>
+              <span className="text-xs font-data text-muted">{seg.percentage}%</span>
+            </div>
+            <div className="text-[11px] text-muted font-body mb-2">{seg.description}</div>
+            <div className="grid grid-cols-3 gap-1 text-center">
+              <div>
+                <div className="text-[9px] text-muted font-data uppercase">Customers</div>
+                <div className="font-data text-xs font-semibold text-ink">{seg.customer_count.toLocaleString()}</div>
+              </div>
+              <div>
+                <div className="text-[9px] text-muted font-data uppercase">Avg Spend</div>
+                <div className="font-data text-xs font-semibold text-ink">R${seg.avg_monetary.toFixed(0)}</div>
+              </div>
+              <div>
+                <div className="text-[9px] text-muted font-data uppercase">Recency</div>
+                <div className="font-data text-xs font-semibold text-ink">{seg.avg_recency.toFixed(0)}d</div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // --- Node Inspector Panel (slides from right) ---
 function InspectorPanel({ node, onClose }) {
   if (!node) return null;
@@ -537,10 +631,7 @@ function App() {
             {activePanel === 'flow' && <FlowPanel />}
             {activePanel === 'recommender' && <RecommenderPanel />}
             {activePanel === 'segments' && (
-              <div className="p-4">
-                <h3 className="data-label mb-3">Customer Segments</h3>
-                <p className="text-sm text-muted">Segment distribution will appear here.</p>
-              </div>
+              <SegmentsPanel />
             )}
           </motion.div>
         )}

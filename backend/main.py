@@ -148,6 +148,57 @@ async def get_flow():
     """
     return {"flow": app_state["flow_list"]}
 
+@app.get("/api/segments")
+async def get_segments():
+    """
+    Returns customer segmentation data (RFM + K-Means).
+    Segments are named based on monetary value ranking:
+      Cluster with highest avg_monetary → VIP
+      Next → Loyal
+      Next → At-Risk
+      Lowest → Dormant
+    """
+    seg = app_state.get("segmentation")
+    if not seg or not seg.get("cluster_summary"):
+        return {"segments": [], "total_customers": 0}
+
+    summary = seg["cluster_summary"]  # Already sorted by avg_monetary DESC
+
+    # Assign names and colors based on spending rank
+    segment_meta = [
+        {"name": "VIP Champions", "color": "#3B82F6", "icon": "crown",
+         "description": "High-value customers with strong purchase frequency and recent activity. These are the marketplace's most valuable buyers."},
+        {"name": "Loyal Regulars", "color": "#0D9488", "icon": "heart",
+         "description": "Consistent buyers with moderate spending. They purchase regularly and form the stable revenue base of the platform."},
+        {"name": "At-Risk", "color": "#D97706", "icon": "alert",
+         "description": "Previously active customers showing declining engagement. Their recency scores suggest they may be drifting away from the marketplace."},
+        {"name": "Dormant", "color": "#64748B", "icon": "moon",
+         "description": "Low-activity customers with the longest time since last purchase. Re-engagement campaigns could reactivate this segment."},
+    ]
+
+    total_customers = sum(s["customer_count"] for s in summary)
+
+    segments = []
+    for i, cluster in enumerate(summary):
+        meta = segment_meta[i] if i < len(segment_meta) else {
+            "name": f"Segment {i+1}", "color": "#94A3B8", "icon": "users",
+            "description": "Additional customer segment."
+        }
+        segments.append({
+            "cluster_id": cluster["cluster"],
+            "name": meta["name"],
+            "color": meta["color"],
+            "icon": meta["icon"],
+            "description": meta["description"],
+            "customer_count": int(cluster["customer_count"]),
+            "percentage": round((cluster["customer_count"] / total_customers) * 100, 1) if total_customers else 0,
+            "avg_recency": round(cluster["avg_recency"], 1),
+            "avg_frequency": round(cluster["avg_frequency"], 2),
+            "avg_monetary": round(cluster["avg_monetary"], 2),
+        })
+
+    return {"segments": segments, "total_customers": total_customers}
+
 @app.get("/api/categories")
 async def get_categories():
     """Returns list of all category names for the Recommender dropdown."""
