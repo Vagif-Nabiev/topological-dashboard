@@ -7,17 +7,17 @@ import fcose from 'cytoscape-fcose';
 cytoscape.use(fcose);
 
 const COLORS = {
-  hub:          '#3B82F6',
-  hubBorder:    '#60A5FA',
-  bridge:       '#0D9488',
+  hub: '#3B82F6',
+  hubBorder: '#60A5FA',
+  bridge: '#0D9488',
   bridgeBorder: '#2DD4BF',
-  community:    '#D97706',
-  commBorder:   '#FBBF24',
-  transactional:'#64748B',
-  transBorder:  '#94A3B8',
-  edgeBase:     'rgba(255,255,255,0.15)',
-  edgeStrong:   'rgba(255,255,255,0.50)',
-  label:        'rgba(255,255,255,0.75)',
+  community: '#D97706',
+  commBorder: '#FBBF24',
+  transactional: '#64748B',
+  transBorder: '#94A3B8',
+  edgeBase: 'rgba(255,255,255,0.15)',
+  edgeStrong: 'rgba(255,255,255,0.50)',
+  label: 'rgba(255,255,255,0.75)',
 };
 
 const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
@@ -108,7 +108,7 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
     {
       selector: 'edge',
       style: {
-        'width': function(ele) {
+        'width': function (ele) {
           return Math.max(0.5, ele.data('weight') * 0.8);
         },
         'line-color': COLORS.edgeBase,
@@ -125,7 +125,7 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
       selector: 'edge.highlighted',
       style: {
         'line-color': COLORS.edgeStrong,
-        'width': function(ele) { return Math.max(2, ele.data('weight') * 1.2); },
+        'width': function (ele) { return Math.max(2, ele.data('weight') * 1.2); },
         'opacity': 1,
       }
     },
@@ -166,29 +166,144 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
     if (cy._tdeBound) return;
     cy._tdeBound = true;
 
-    cy.on('tap', 'node', function(evt) {
+    cy.on('tap', 'node', function (evt) {
       const data = evt.target.data();
       if (onNodeClickRef.current) onNodeClickRef.current(data);
     });
 
-    cy.on('tap', function(evt) {
+    cy.on('tap', function (evt) {
       if (evt.target === cy) {
         if (onNodeClickRef.current) onNodeClickRef.current(null);
         cy.elements().removeClass('dimmed highlighted tour-focus');
       }
     });
 
-    cy.on('mouseover', 'node', function(evt) {
+    cy.on('mouseover', 'node', function (evt) {
       const node = evt.target;
       const neighborhood = node.neighborhood().add(node);
       cy.elements().not(neighborhood).addClass('dimmed');
       neighborhood.addClass('highlighted');
     });
 
-    cy.on('mouseout', 'node', function() {
+    cy.on('mouseout', 'node', function () {
       cy.elements().removeClass('dimmed highlighted');
     });
+
+    // === ENTRANCE ANIMATION (Phase 3A) ===
+    // Hide everything immediately, then reveal after layout positions are computed
+    cy.elements().style('opacity', 0);
+    cy.nodes().style({ 'width': 1, 'height': 1 });
+
+    // Poll until nodes have valid positions (meaning fcose layout finished)
+    const waitForLayout = () => {
+      const firstNode = cy.nodes()[0];
+      if (!firstNode || (firstNode.position().x === 0 && firstNode.position().y === 0)) {
+        // Layout hasn't finished yet — wait and retry
+        setTimeout(waitForLayout, 50);
+        return;
+      }
+
+      // Layout is done — run the entrance sequence
+      runEntranceAnimation(cy);
+    };
+    setTimeout(waitForLayout, 100);
   };
+
+  // Entrance animation sequence (extracted so it's callable)
+  const runEntranceAnimation = (cy) => {
+    // 1. Sort nodes by type priority: hub first, then bridge, community, transactional
+    const typePriority = { hub: 0, bridge: 1, community: 2, transactional: 3 };
+    const sortedNodes = cy.nodes().sort((a, b) => {
+      const pA = typePriority[a.data('type')] ?? 3;
+      const pB = typePriority[b.data('type')] ?? 3;
+      return pA - pB;
+    });
+
+    // 2. Stagger-animate nodes in
+    const staggerDelay = 80; // ms between each node
+    const nodeAnimDuration = 800; // ms per node animation
+
+    sortedNodes.forEach((node, index) => {
+      const targetSize = node.data('size') || 30;
+      setTimeout(() => {
+        node.animate({
+          style: { 'opacity': 1, 'width': targetSize, 'height': targetSize },
+        }, {
+          duration: nodeAnimDuration,
+          easing: 'ease-out-cubic',
+        });
+      }, index * staggerDelay);
+    });
+
+    // 3. After all nodes appear, draw edges in
+    const totalNodeTime = sortedNodes.length * staggerDelay + nodeAnimDuration;
+    setTimeout(() => {
+      cy.edges().forEach((edge, i) => {
+        setTimeout(() => {
+          edge.animate({
+            style: { 'opacity': 0.7 },
+          }, {
+            duration: 600,
+            easing: 'ease-in-sine',
+          });
+        }, i * 30); // 30ms stagger per edge
+      });
+    }, totalNodeTime);
+
+    // === HUB PULSE EFFECT (Phase 3B) ===
+    // After entrance completes, start pulse on top 3 betweenness hubs
+    const pulseStart = totalNodeTime + (cy.edges().length * 15) + 400;
+    setTimeout(() => {
+      const hubs = cy.nodes().filter(n => n.data('type') === 'hub');
+      const topHubs = hubs.sort((a, b) => {
+        return (parseFloat(b.data('betweenness')) || 0) - (parseFloat(a.data('betweenness')) || 0);
+      }).slice(0, 3);
+
+      // Store original border widths
+      topHubs.forEach(hub => {
+        hub._pulseBase = parseFloat(hub.style('border-width')) || 2.5;
+      });
+
+      // Recurring pulse animation
+      const runPulse = () => {
+        topHubs.forEach((hub, i) => {
+          setTimeout(() => {
+            if (!cy.container()) return; // bail if unmounted
+            const base = hub._pulseBase || 2.5;
+            // Expand
+            hub.animate({
+              style: { 'border-width': base + 6, 'border-opacity': 0.6 },
+            }, {
+              duration: 800,
+              easing: 'ease-out-sine',
+              complete: () => {
+                // Contract back
+                hub.animate({
+                  style: { 'border-width': base, 'border-opacity': 1 },
+                }, {
+                  duration: 800,
+                  easing: 'ease-in-sine',
+                });
+              }
+            });
+          }, i * 200); // slight offset between the 3 hubs
+        });
+      };
+
+      // Run first pulse, then repeat every 3 seconds
+      runPulse();
+      cy._pulseInterval = setInterval(runPulse, 3000);
+    }, pulseStart);
+  };
+
+  // Cleanup pulse interval on unmount
+  useEffect(() => {
+    return () => {
+      if (cyInstanceRef.current?._pulseInterval) {
+        clearInterval(cyInstanceRef.current._pulseInterval);
+      }
+    };
+  }, []);
 
   return (
     <div className="w-full h-full relative bg-canvas canvas-dots">

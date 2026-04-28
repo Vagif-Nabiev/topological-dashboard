@@ -73,7 +73,7 @@ function FlowPanel() {
 }
 
 // --- Recommender Panel ---
-function RecommenderPanel() {
+function RecommenderPanel({ graphRef }) {
   const [categories, setCategories] = useState([]);
   const [selected, setSelected] = useState('');
   const [results, setResults] = useState([]);
@@ -85,20 +85,79 @@ function RecommenderPanel() {
       .then(data => setCategories(data.categories || []));
   }, []);
 
+  // Clear recommendations from graph
+  const clearHighlights = useCallback(() => {
+    const cy = graphRef?.current?.getCy();
+    if (!cy) return;
+    cy.elements().removeClass('dimmed recommend-source recommend-target recommend-edge');
+    cy.animate({ fit: { eles: cy.elements(), padding: 50 } }, { duration: 600 });
+  }, [graphRef]);
+
+  // Clean up when panel closes
+  useEffect(() => {
+    return () => clearHighlights();
+  }, [clearHighlights]);
+
   const handleSearch = () => {
     if (!selected) return;
     setLoading(true);
     fetch(`http://localhost:8000/api/recommend?category=${encodeURIComponent(selected)}`)
       .then(res => res.json())
-      .then(data => { setResults(data.recommendations || []); setLoading(false); })
+      .then(data => {
+        const recs = data.recommendations || [];
+        setResults(recs);
+        setLoading(false);
+
+        // --- Graph Integration (Phase 5C) ---
+        const cy = graphRef?.current?.getCy();
+        if (cy && recs.length > 0) {
+          cy.elements().removeClass('dimmed recommend-source recommend-target recommend-edge');
+          cy.elements().addClass('dimmed');
+
+          const sourceNode = cy.getElementById(selected);
+          if (sourceNode.empty()) return;
+
+          sourceNode.removeClass('dimmed').addClass('recommend-source');
+          let elesToFit = cy.collection().add(sourceNode);
+
+          recs.forEach(rec => {
+            const targetNode = cy.getElementById(rec.id);
+            if (!targetNode.empty()) {
+              targetNode.removeClass('dimmed').addClass('recommend-target');
+              elesToFit = elesToFit.add(targetNode);
+              // Find edges between source and target
+              const edges = sourceNode.edgesWith(targetNode);
+              edges.removeClass('dimmed').addClass('recommend-edge');
+              elesToFit = elesToFit.add(edges);
+            }
+          });
+
+          // Focus on the recommendation cluster
+          cy.animate({ fit: { eles: elesToFit, padding: 80 } }, { duration: 800, easing: 'ease-out-cubic' });
+        }
+      })
       .catch(() => setLoading(false));
+  };
+
+  const handleClear = () => {
+    setSelected('');
+    setResults([]);
+    clearHighlights();
   };
 
   const maxRec = results[0]?.co_purchase_count || 1;
 
   return (
     <div className="p-4 space-y-4">
-      <h3 className="data-label">Market Basket Recommender</h3>
+      <div className="flex items-center justify-between">
+        <h3 className="data-label">Market Basket Recommender</h3>
+        {results.length > 0 && (
+          <button onClick={handleClear} className="text-xs text-terra hover:text-terra/80 font-semibold transition-colors">
+            Clear
+          </button>
+        )}
+      </div>
+      
       <div className="space-y-2">
         <select
           value={selected}
@@ -110,7 +169,7 @@ function RecommenderPanel() {
             <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
           ))}
         </select>
-        <button onClick={handleSearch} className="btn-terra w-full py-2">Search</button>
+        <button onClick={handleSearch} className="btn-terra w-full py-2">Find Recommendations</button>
       </div>
 
       {loading && <div className="text-muted text-sm">Searching...</div>}
@@ -629,7 +688,7 @@ function App() {
             className="bg-shell border-r border-border overflow-y-auto overflow-x-hidden z-10 shrink-0"
           >
             {activePanel === 'flow' && <FlowPanel />}
-            {activePanel === 'recommender' && <RecommenderPanel />}
+            {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} />}
             {activePanel === 'segments' && (
               <SegmentsPanel />
             )}
