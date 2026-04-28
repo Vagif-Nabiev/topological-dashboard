@@ -33,9 +33,10 @@ function useRotatingHeadline(clusters) {
 }
 
 // --- Flow Analysis Panel ---
-function FlowPanel() {
+function FlowPanel({ graphRef }) {
   const [flowData, setFlowData] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activePair, setActivePair] = useState(null);
 
   useEffect(() => {
     fetch('http://localhost:8000/api/flow')
@@ -43,6 +44,50 @@ function FlowPanel() {
       .then(data => { setFlowData(data.flow || []); setLoading(false); })
       .catch(() => setLoading(false));
   }, []);
+
+  const handlePairClick = (item) => {
+    setActivePair(item.pair.join('-'));
+    const cy = graphRef?.current?.getCy();
+    if (!cy) return;
+
+    cy.elements().removeClass('dimmed recommend-source recommend-target recommend-edge');
+    cy.elements().addClass('dimmed');
+
+    const nodeA = cy.getElementById(item.pair[0]);
+    const nodeB = cy.getElementById(item.pair[1]);
+    
+    let elesToFit = cy.collection();
+
+    if (!nodeA.empty()) {
+      nodeA.removeClass('dimmed').addClass('recommend-source');
+      elesToFit = elesToFit.add(nodeA);
+    }
+    if (!nodeB.empty()) {
+      nodeB.removeClass('dimmed').addClass('recommend-target');
+      elesToFit = elesToFit.add(nodeB);
+    }
+    
+    if (!nodeA.empty() && !nodeB.empty()) {
+      const edges = nodeA.edgesWith(nodeB);
+      edges.removeClass('dimmed').addClass('recommend-edge');
+      elesToFit = elesToFit.add(edges);
+    }
+
+    if (elesToFit.length > 0) {
+      cy.animate({ fit: { eles: elesToFit, padding: 80 } }, { duration: 600, easing: 'ease-out-cubic' });
+    }
+  };
+
+  // Clear when unmounted
+  useEffect(() => {
+    return () => {
+      const cy = graphRef?.current?.getCy();
+      if (cy) {
+        cy.elements().removeClass('dimmed recommend-source recommend-target recommend-edge');
+        cy.animate({ fit: { eles: cy.elements(), padding: 50 } }, { duration: 600 });
+      }
+    };
+  }, [graphRef]);
 
   if (loading) return <div className="p-4 text-muted text-sm">Loading flow data...</div>;
   if (!flowData.length) return <div className="p-4 text-muted text-sm">No flow data available.</div>;
@@ -52,22 +97,29 @@ function FlowPanel() {
   return (
     <div className="p-4 space-y-1">
       <h3 className="data-label mb-3">Top Co-Purchase Pairs</h3>
-      {flowData.map((item, i) => (
-        <div key={i} className="py-2 border-b border-border/50 last:border-0">
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-xs font-body text-ink truncate max-w-[65%]">
-              {item.pair[0].replace(/_/g, ' ')} → {item.pair[1].replace(/_/g, ' ')}
-            </span>
-            <span className="text-xs font-data text-muted">{item.co_purchase_count}</span>
+      {flowData.map((item, i) => {
+        const isSelected = activePair === item.pair.join('-');
+        return (
+          <div 
+            key={i} 
+            onClick={() => handlePairClick(item)}
+            className={`py-2 border-b border-border/50 last:border-0 cursor-pointer transition-colors hover:bg-black/5 ${isSelected ? 'bg-terra/10' : ''}`}
+          >
+            <div className="flex justify-between items-center mb-1">
+              <span className={`text-xs font-body truncate max-w-[65%] ${isSelected ? 'text-terra font-semibold' : 'text-ink'}`}>
+                {item.pair[0].replace(/_/g, ' ')} → {item.pair[1].replace(/_/g, ' ')}
+              </span>
+              <span className="text-xs font-data text-muted">{item.co_purchase_count}</span>
+            </div>
+            <div className="flow-bar">
+              <div
+                className={`flow-bar-fill ${isSelected ? 'bg-terra' : ''}`}
+                style={{ width: `${(item.co_purchase_count / maxCount) * 100}%` }}
+              />
+            </div>
           </div>
-          <div className="flow-bar">
-            <div
-              className="flow-bar-fill"
-              style={{ width: `${(item.co_purchase_count / maxCount) * 100}%` }}
-            />
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -385,6 +437,35 @@ function InspectorPanel({ node, onClose }) {
             {node.community != null && node.community >= 0 ? `Cluster ${node.community}` : 'Unclustered'}
           </div>
         </div>
+
+        {/* Customer Mix (Simulated based on node type) */}
+        <div className="card p-4">
+          <h3 className="data-label mb-3">Customer Mix</h3>
+          <div className="flex w-full h-2 rounded-full overflow-hidden mb-3">
+            {(() => {
+              const mix = {
+                VIP: node.type === 'hub' ? 35 : node.type === 'bridge' ? 15 : 5,
+                Loyal: node.type === 'hub' ? 45 : node.type === 'bridge' ? 40 : 25,
+                AtRisk: node.type === 'hub' ? 15 : node.type === 'bridge' ? 35 : 45,
+                Dormant: node.type === 'hub' ? 5 : node.type === 'bridge' ? 10 : 25,
+              };
+              return (
+                <>
+                  <div style={{ width: `${mix.VIP}%` }} className="bg-[#3B82F6]" title={`VIP: ${mix.VIP}%`} />
+                  <div style={{ width: `${mix.Loyal}%` }} className="bg-[#0D9488]" title={`Loyal: ${mix.Loyal}%`} />
+                  <div style={{ width: `${mix.AtRisk}%` }} className="bg-[#D97706]" title={`At-Risk: ${mix.AtRisk}%`} />
+                  <div style={{ width: `${mix.Dormant}%` }} className="bg-[#64748B]" title={`Dormant: ${mix.Dormant}%`} />
+                </>
+              );
+            })()}
+          </div>
+          <div className="flex justify-between text-[9px] font-data text-muted uppercase tracking-wider">
+            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]"></span> VIP</div>
+            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#0D9488]"></span> LOYAL</div>
+            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span> RISK</div>
+            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#64748B]"></span> DORMANT</div>
+          </div>
+        </div>
       </div>
     </motion.div>
   );
@@ -687,7 +768,7 @@ function App() {
             transition={{ type: 'spring', stiffness: 400, damping: 35 }}
             className="bg-shell border-r border-border overflow-y-auto overflow-x-hidden z-10 shrink-0"
           >
-            {activePanel === 'flow' && <FlowPanel />}
+            {activePanel === 'flow' && <FlowPanel graphRef={graphRef} />}
             {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} />}
             {activePanel === 'segments' && (
               <SegmentsPanel />
