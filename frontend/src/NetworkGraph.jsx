@@ -20,7 +20,7 @@ const COLORS = {
   label: 'rgba(255,255,255,0.75)',
 };
 
-const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
+const NetworkGraph = forwardRef(({ onNodeClick, quarter }, ref) => {
   const [elements, setElements] = useState([]);
   const onNodeClickRef = useRef(onNodeClick);
   onNodeClickRef.current = onNodeClick;
@@ -32,7 +32,11 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
   }));
 
   useEffect(() => {
-    fetch('http://localhost:8000/api/network')
+    const url = quarter
+      ? `http://localhost:8000/api/network?quarter=${quarter}`
+      : 'http://localhost:8000/api/network';
+      
+    fetch(url)
       .then(res => res.json())
       .then(data => {
         const cytoscapeElements = [
@@ -40,9 +44,27 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
           ...data.edges.map(e => ({ data: e.data }))
         ];
         setElements(cytoscapeElements);
+        
+        // If it's not the initial load (we already bound events), re-run layout explicitly
+        const cy = cyInstanceRef.current;
+        if (cy && cy._tdeBound) {
+          cy.layout({
+            name: 'fcose',
+            animate: true,
+            animationDuration: 800,
+            randomize: false,
+            fit: true,
+            padding: 50,
+            nodeSeparation: 120,
+            idealEdgeLength: 140,
+            edgeElasticity: 0.1,
+            nodeRepulsion: 8500,
+            gravity: 0.3,
+          }).run();
+        }
       })
       .catch(err => console.error("Error fetching network:", err));
-  }, []);
+  }, [quarter]);
 
   const stylesheet = [
     {
@@ -54,6 +76,8 @@ const NetworkGraph = forwardRef(({ onNodeClick }, ref) => {
         'font-size': '9px',
         'font-weight': '600',
         'text-transform': 'uppercase',
+        'text-wrap': 'wrap',
+        'text-max-width': '70px',
         'text-valign': 'bottom',
         'text-halign': 'center',
         'text-margin-y': 8,

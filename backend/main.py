@@ -50,10 +50,11 @@ async def startup_event():
     app_state["segmentation"] = seg_results
     
     # 3. Co-occurrence Matrix (Association Rules)
-    assoc_results = run_association_rules(df, min_support=0.0001, min_lift=1.0)
+    assoc_results = run_association_rules(df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"))
     rules_df = assoc_results["rules_df"]
     app_state["top_category"] = assoc_results["top_category"]
     category_volumes = assoc_results.get("category_volumes", {})
+    category_metrics = assoc_results.get("category_metrics", {})
     
     # Export top rules for academic report
     if not rules_df.empty:
@@ -61,7 +62,7 @@ async def startup_event():
         rules_df.head(20).to_csv("../reports/artifacts/top_20_rules.csv", index=False)
     
     # 4. Topological Network (NetworkX) — now receives category_volumes for richer nodes
-    net_results = build_network(rules_df, category_volumes=category_volumes)
+    net_results = build_network(rules_df, category_volumes=category_volumes, category_metrics=category_metrics)
     app_state["network_json"] = net_results["network_json"]
     app_state["metrics"] = net_results["metrics"]
     app_state["recommendation_cache"] = net_results.get("recommendation_cache", {})
@@ -75,6 +76,26 @@ async def startup_event():
             n["top_neighbors"] = str(n.get("top_neighbors", []))
         pd.DataFrame(nodes_data).to_csv("../reports/artifacts/node_centrality_metrics.csv", index=False)
     
+    # 5. Temporal Data Slicing
+    app_state["temporal_networks"] = {}
+    if 'order_purchase_timestamp' in df.columns:
+        print("5. Generating Temporal Slices...")
+        df['quarter'] = pd.to_datetime(df['order_purchase_timestamp']).dt.to_period('Q').astype(str)
+        quarters = sorted(df['quarter'].unique())
+        app_state["quarters"] = quarters
+        
+        for q in quarters:
+            q_df = df[df['quarter'] == q].copy()
+            q_assoc = run_association_rules(q_df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"))
+            q_rules = q_assoc["rules_df"]
+            if not q_rules.empty:
+                q_net = build_network(q_rules, category_volumes=q_assoc.get("category_volumes", {}), category_metrics=q_assoc.get("category_metrics", {}))
+                app_state["temporal_networks"][q] = q_net["network_json"]
+            else:
+                app_state["temporal_networks"][q] = {"nodes": [], "edges": []}
+    else:
+        app_state["quarters"] = []
+
     app_state["is_loaded"] = True
     node_count = len(app_state["network_json"]["nodes"])
     edge_count = len(app_state["network_json"]["edges"])
@@ -91,8 +112,15 @@ async def root():
         "edges": len(app_state["network_json"]["edges"])
     }
 
+@app.get("/api/quarters")
+async def get_quarters():
+    """Returns available quarters for timeline slider."""
+    return {"quarters": app_state.get("quarters", [])}
+
 @app.get("/api/network")
-async def get_network():
+async def get_network(quarter: str = Query(None, description="Optional quarter slice (e.g. 2017-Q1)")):
+    if quarter and quarter in app_state.get("temporal_networks", {}):
+        return app_state["temporal_networks"][quarter]
     return app_state["network_json"]
 
 @app.get("/api/clusters")

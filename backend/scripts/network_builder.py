@@ -3,13 +3,14 @@ import numpy as np
 import networkx as nx
 from networkx.algorithms.community import greedy_modularity_communities
 
-def build_network(rules_df: pd.DataFrame, category_volumes: dict = None):
+def build_network(rules_df: pd.DataFrame, category_volumes: dict = None, category_metrics: dict = None):
     """
     Builds a topological graph from co-occurrence rules and calculates rich centrality metrics.
     
     Args:
         rules_df: DataFrame with (antecedents, consequents, co_purchase_count, lift)
         category_volumes: Dict of {category_name: order_count} for node sizing
+        category_metrics: Dict of detailed metrics for node enrichment
         
     Returns:
         dict containing:
@@ -120,6 +121,8 @@ def build_network(rules_df: pd.DataFrame, category_volumes: dict = None):
         else:
             node_type = "transactional"
 
+        node_metrics = category_metrics.get(node_str, {}) if category_metrics else {}
+
         cytoscape_json["nodes"].append({
             "data": {
                 "id": node_str,
@@ -131,7 +134,9 @@ def build_network(rules_df: pd.DataFrame, category_volumes: dict = None):
                 "purchase_count": category_volumes.get(node_str, 0),
                 "size": node_size(node_str),
                 "community": community_map.get(node_str, -1),
-                "top_neighbors": get_top_neighbors(node_str)
+                "top_neighbors": get_top_neighbors(node_str),
+                "avg_order_value": node_metrics.get("avg_order_value"),
+                "segment_distribution": node_metrics.get("segment_distribution")
             }
         })
 

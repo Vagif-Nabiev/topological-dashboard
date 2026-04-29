@@ -32,6 +32,46 @@ function useRotatingHeadline(clusters) {
   return headlines[index];
 }
 
+// --- Animated Counter ---
+function AnimatedCounter({ value, duration = 1 }) {
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    if (value === undefined || value === null) return;
+    let start = 0;
+    const end = parseFloat(value);
+    if (isNaN(end)) {
+      setCount(value);
+      return;
+    }
+    
+    const isFloat = value.toString().includes('.');
+    
+    // Ensure duration is smooth
+    const totalFrames = Math.round(duration * 60);
+    let frame = 0;
+    
+    const counter = setInterval(() => {
+      frame++;
+      const progress = frame / totalFrames;
+      // easeOutExpo
+      const easeProgress = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+      const currentCount = start + (end - start) * easeProgress;
+      
+      setCount(isFloat ? currentCount : Math.round(currentCount));
+      
+      if (frame === totalFrames) {
+        clearInterval(counter);
+        setCount(end); // Ensure exact final value
+      }
+    }, 1000 / 60);
+    
+    return () => clearInterval(counter);
+  }, [value, duration]);
+
+  return <span>{typeof count === 'number' ? (count % 1 !== 0 ? count.toFixed(4) : count.toLocaleString()) : count}</span>;
+}
+
 // --- Flow Analysis Panel ---
 function FlowPanel({ graphRef }) {
   const [flowData, setFlowData] = useState([]);
@@ -250,23 +290,18 @@ function RecommenderPanel({ graphRef }) {
 }
 
 // --- Customer Segments Panel ---
-function SegmentsPanel() {
+function SegmentsPanel({ segmentsData }) {
   const [segments, setSegments] = useState([]);
   const [totalCustomers, setTotalCustomers] = useState(0);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('http://localhost:8000/api/segments')
-      .then(res => res.json())
-      .then(data => {
-        setSegments(data.segments || []);
-        setTotalCustomers(data.total_customers || 0);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
+    if (segmentsData) {
+      setSegments(segmentsData);
+      setTotalCustomers(segmentsData.reduce((sum, s) => sum + s.customer_count, 0));
+    }
+  }, [segmentsData]);
 
-  if (loading) return <div className="p-4 text-muted text-sm">Loading segments...</div>;
+  if (!segmentsData) return <div className="p-4 text-muted text-sm">Loading segments...</div>;
   if (!segments.length) return <div className="p-4 text-muted text-sm">No segment data available.</div>;
 
   // SVG donut chart calculations
@@ -344,7 +379,7 @@ function SegmentsPanel() {
 }
 
 // --- Node Inspector Panel (slides from right) ---
-function InspectorPanel({ node, onClose }) {
+function InspectorPanel({ node, segments, onClose }) {
   if (!node) return null;
 
   // Cytoscape.js serializes arrays/objects in data() to strings.
@@ -367,6 +402,8 @@ function InspectorPanel({ node, onClose }) {
     community: 'bg-amber-500/15 text-amber-400',
     transactional: 'bg-slate-500/15 text-slate-400',
   };
+
+  const aov = node.avg_order_value ? `$${node.avg_order_value.toFixed(2)}` : '—';
 
   return (
     <motion.div
@@ -404,12 +441,12 @@ function InspectorPanel({ node, onClose }) {
             <div className="data-value text-xl">{node.betweenness ?? '—'}</div>
           </div>
           <div className="card p-3">
-            <div className="data-label mb-1">Centrality</div>
-            <div className="data-value text-xl">{node.centrality ?? '—'}</div>
-          </div>
-          <div className="card p-3">
             <div className="data-label mb-1">Purchases</div>
             <div className="data-value text-xl">{typeof node.purchase_count === 'number' ? node.purchase_count.toLocaleString() : '—'}</div>
+          </div>
+          <div className="card p-3">
+            <div className="data-label mb-1">Avg Order Value</div>
+            <div className="data-value text-xl">{aov}</div>
           </div>
         </div>
 
@@ -438,36 +475,141 @@ function InspectorPanel({ node, onClose }) {
           </div>
         </div>
 
-        {/* Customer Mix (Simulated based on node type) */}
-        <div className="card p-4">
-          <h3 className="data-label mb-3">Customer Mix</h3>
-          <div className="flex w-full h-2 rounded-full overflow-hidden mb-3">
-            {(() => {
-              const mix = {
-                VIP: node.type === 'hub' ? 35 : node.type === 'bridge' ? 15 : 5,
-                Loyal: node.type === 'hub' ? 45 : node.type === 'bridge' ? 40 : 25,
-                AtRisk: node.type === 'hub' ? 15 : node.type === 'bridge' ? 35 : 45,
-                Dormant: node.type === 'hub' ? 5 : node.type === 'bridge' ? 10 : 25,
-              };
-              return (
-                <>
-                  <div style={{ width: `${mix.VIP}%` }} className="bg-[#3B82F6]" title={`VIP: ${mix.VIP}%`} />
-                  <div style={{ width: `${mix.Loyal}%` }} className="bg-[#0D9488]" title={`Loyal: ${mix.Loyal}%`} />
-                  <div style={{ width: `${mix.AtRisk}%` }} className="bg-[#D97706]" title={`At-Risk: ${mix.AtRisk}%`} />
-                  <div style={{ width: `${mix.Dormant}%` }} className="bg-[#64748B]" title={`Dormant: ${mix.Dormant}%`} />
-                </>
-              );
-            })()}
+        {/* Customer Mix (Real Data) */}
+        {segments && node.segment_distribution && Object.keys(node.segment_distribution).length > 0 && (
+          <div className="card p-4">
+            <h3 className="data-label mb-3">Customer Mix</h3>
+            <div className="flex w-full h-2 rounded-full overflow-hidden mb-3">
+              {(() => {
+                let segmentDist = node.segment_distribution;
+                // Parse it if Cytoscape turned it into a string
+                if (typeof segmentDist === 'string') {
+                  try {
+                    segmentDist = JSON.parse(segmentDist.replace(/'/g, '"'));
+                  } catch(e) { segmentDist = {}; }
+                }
+
+                const total = Object.values(segmentDist).reduce((a, b) => a + Number(b), 0);
+                if (total === 0) return null;
+                
+                return segments.map((seg) => {
+                  const count = Number(segmentDist[seg.cluster_id]) || 0;
+                  const pct = (count / total) * 100;
+                  if (pct === 0) return null;
+                  return (
+                    <div 
+                      key={seg.cluster_id}
+                      style={{ width: `${pct}%`, backgroundColor: seg.color }} 
+                      title={`${seg.name}: ${pct.toFixed(1)}%`} 
+                    />
+                  );
+                });
+              })()}
+            </div>
+            <div className="flex justify-between text-[9px] font-data text-muted uppercase tracking-wider">
+              {segments.map((seg) => (
+                <div key={seg.cluster_id} className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: seg.color }}></span> 
+                  {seg.name.split(' ')[0]}
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="flex justify-between text-[9px] font-data text-muted uppercase tracking-wider">
-            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]"></span> VIP</div>
-            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#0D9488]"></span> LOYAL</div>
-            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#D97706]"></span> RISK</div>
-            <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-[#64748B]"></span> DORMANT</div>
-          </div>
-        </div>
+        )}
       </div>
     </motion.div>
+  );
+}
+
+// --- Timeline Slider Component ---
+function TimelineSlider({ activeQuarter, onQuarterChange }) {
+  const [quarters, setQuarters] = useState([]);
+  const [playing, setPlaying] = useState(false);
+  const playTimerRef = useRef(null);
+
+  useEffect(() => {
+    fetch('http://localhost:8000/api/quarters')
+      .then(res => res.json())
+      .then(data => {
+        const qs = data.quarters || [];
+        setQuarters(qs);
+        // If we have quarters and no active one, default to "All Time"
+      })
+      .catch(err => console.error("Error fetching quarters:", err));
+  }, []);
+
+  const handlePlayPause = () => {
+    if (playing) {
+      setPlaying(false);
+      clearInterval(playTimerRef.current);
+    } else {
+      if (quarters.length === 0) return;
+      setPlaying(true);
+      
+      // Start from beginning if at the end or "All Time"
+      let currentIdx = quarters.indexOf(activeQuarter);
+      if (currentIdx === -1 || currentIdx === quarters.length - 1) {
+        currentIdx = 0;
+        onQuarterChange(quarters[0]);
+      } else {
+        currentIdx += 1;
+        onQuarterChange(quarters[currentIdx]);
+      }
+
+      playTimerRef.current = setInterval(() => {
+        currentIdx += 1;
+        if (currentIdx >= quarters.length) {
+          setPlaying(false);
+          clearInterval(playTimerRef.current);
+        } else {
+          onQuarterChange(quarters[currentIdx]);
+        }
+      }, 2500); // 2.5s per quarter
+    }
+  };
+
+  useEffect(() => {
+    return () => clearInterval(playTimerRef.current);
+  }, []);
+
+  if (quarters.length === 0) return null;
+
+  return (
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-shell/90 backdrop-blur-md border border-border shadow-xl rounded-full px-6 py-3 flex items-center gap-4 z-10 w-max max-w-[90%]">
+      <button 
+        onClick={handlePlayPause}
+        className="flex items-center justify-center w-8 h-8 rounded-full bg-terra text-white hover:bg-terra/90 transition-colors shrink-0"
+      >
+        {playing ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" className="ml-0.5" />}
+      </button>
+
+      <button
+        onClick={() => onQuarterChange(null)}
+        className={`text-[10px] font-bold tracking-wider uppercase px-3 py-1.5 rounded-full transition-colors ${!activeQuarter ? 'bg-ink text-white' : 'text-muted hover:bg-black/5'}`}
+      >
+        All Time
+      </button>
+
+      <div className="w-px h-6 bg-border mx-1 hidden sm:block"></div>
+
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth">
+        {quarters.map((q) => (
+          <button
+            key={q}
+            onClick={() => {
+              if (playing) {
+                setPlaying(false);
+                clearInterval(playTimerRef.current);
+              }
+              onQuarterChange(q);
+            }}
+            className={`text-xs font-data px-3 py-1.5 rounded-full whitespace-nowrap transition-all ${activeQuarter === q ? 'bg-terra text-white shadow-md' : 'text-ink hover:bg-black/5'}`}
+          >
+            {q.replace('-', ' ')}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -489,12 +631,30 @@ function generateTourStory(nodeData) {
   const topNeighbor = neighbors[0] ? String(neighbors[0].label || neighbors[0].id || '').replace(/_/g, ' ') : null;
 
   // Build a contextual narrative based on the node's network role
+  // Use character code of the label to pseudo-randomly pick a template so it's deterministic
+  const templateIdx = label.charCodeAt(0) % 3;
+
   if (betweenness > 0.3) {
-    return `The backbone of the marketplace. This category connects to ${degree} other product clusters and acts as the primary gateway for cross-category discovery — with ${purchases} total purchases driving the ecosystem.`;
+    const templates = [
+      `The backbone of the marketplace. This category connects to ${degree} other product clusters and acts as the primary gateway for cross-category discovery — with ${purchases} total purchases driving the ecosystem.`,
+      `A structural pillar of the network. Scoring an immense ${betweenness.toFixed(2)} in betweenness, it effectively bridges ${degree} distinct product categories, handling ${purchases} total transactions.`,
+      `The ultimate cross-pollinator. With ${purchases} purchases, this super-hub links ${degree} separate communities, making it indispensable for marketplace flow.`
+    ];
+    return templates[templateIdx];
   } else if (degree >= 7) {
-    return `A major hub with ${degree} direct connections. ${purchases} purchases flow through this category, making it one of the most interconnected nodes in the entire network${topNeighbor ? `. Strongest affinity: ${topNeighbor}.` : '.'}`;
+    const templates = [
+      `A major hub with ${degree} direct connections. ${purchases} purchases flow through this category, making it highly interconnected${topNeighbor ? `. Strongest affinity: ${topNeighbor}.` : '.'}`,
+      `A high-gravity center. It pulls in ${purchases} purchases and radiates out to ${degree} other clusters${topNeighbor ? `, most notably ${topNeighbor}.` : '.'}`,
+      `Highly social category. With a degree of ${degree}, it sits at the intersection of many customer journeys, generating ${purchases} transactions${topNeighbor ? `. Often paired with ${topNeighbor}.` : '.'}`
+    ];
+    return templates[templateIdx];
   } else if (betweenness > 0.15) {
-    return `A critical bridge node. Despite ${degree} connections, it scores ${betweenness.toFixed(2)} in betweenness centrality — meaning it controls key pathways between otherwise disconnected product communities.`;
+    const templates = [
+      `A critical bridge node. Despite only ${degree} connections, it scores ${betweenness.toFixed(2)} in centrality — meaning it controls key pathways between otherwise disconnected product communities.`,
+      `An essential network shortcut. While having just ${degree} links, its betweenness of ${betweenness.toFixed(2)} proves it acts as a vital stepping stone across the graph.`,
+      `A strategic connector. It may only connect to ${degree} nodes, but its ${betweenness.toFixed(2)} centrality indicates it bridges structural holes in the marketplace.`
+    ];
+    return templates[templateIdx];
   } else {
     return `With ${purchases} purchases across ${degree} category connections, this node represents a significant cluster in the marketplace topology${topNeighbor ? `. Most frequently co-purchased with ${topNeighbor}.` : '.'}`;
   }
@@ -582,9 +742,11 @@ function TourOverlay({ node, step, total, onNext, onStop }) {
 // === MAIN APP ===
 function App() {
   const [clusters, setClusters] = useState(null)
+  const [segments, setSegments] = useState(null)
   const [selectedNode, setSelectedNode] = useState(null)
   const [activePanel, setActivePanel] = useState('network')
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
+  const [activeQuarter, setActiveQuarter] = useState(null)
 
   // Tour state
   const [touring, setTouring] = useState(false)
@@ -596,11 +758,20 @@ function App() {
   const headline = useRotatingHeadline(clusters);
 
   useEffect(() => {
-    fetch('http://localhost:8000/api/clusters')
+    const url = activeQuarter 
+      ? `http://localhost:8000/api/clusters?quarter=${activeQuarter}`
+      : 'http://localhost:8000/api/clusters';
+      
+    fetch(url)
       .then(res => res.json())
       .then(data => setClusters(data))
       .catch(err => console.error("Error fetching clusters:", err))
-  }, [])
+      
+    fetch('http://localhost:8000/api/segments')
+      .then(res => res.json())
+      .then(data => setSegments(data.segments))
+      .catch(err => console.error("Error fetching segments:", err))
+  }, [activeQuarter])
 
   const handleNodeClick = (nodeData) => {
     if (touring) return; // Don't interrupt tour with manual clicks
@@ -771,7 +942,7 @@ function App() {
             {activePanel === 'flow' && <FlowPanel graphRef={graphRef} />}
             {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} />}
             {activePanel === 'segments' && (
-              <SegmentsPanel />
+              <SegmentsPanel segmentsData={segments} />
             )}
           </motion.div>
         )}
@@ -805,15 +976,21 @@ function App() {
             <div className="hidden lg:flex items-center gap-4 mr-4">
               <div className="text-right">
                 <div className="text-[10px] text-muted uppercase tracking-wider font-body">Nodes</div>
-                <div className="font-data text-sm font-semibold text-ink">{clusters?.node_count || '—'}</div>
+                <div className="font-data text-sm font-semibold text-ink">
+                  {clusters?.node_count ? <AnimatedCounter value={clusters.node_count} duration={1.5} /> : '—'}
+                </div>
               </div>
               <div className="text-right">
                 <div className="text-[10px] text-muted uppercase tracking-wider font-body">Edges</div>
-                <div className="font-data text-sm font-semibold text-ink">{clusters?.edge_count || '—'}</div>
+                <div className="font-data text-sm font-semibold text-ink">
+                  {clusters?.edge_count ? <AnimatedCounter value={clusters.edge_count} duration={1.5} /> : '—'}
+                </div>
               </div>
               <div className="text-right">
                 <div className="text-[10px] text-muted uppercase tracking-wider font-body">Density</div>
-                <div className="font-data text-sm font-semibold text-ink">{clusters?.network_density || '—'}</div>
+                <div className="font-data text-sm font-semibold text-ink">
+                  {clusters?.network_density ? <AnimatedCounter value={clusters.network_density} duration={1.5} /> : '—'}
+                </div>
               </div>
             </div>
             <button
@@ -827,13 +1004,20 @@ function App() {
 
         {/* Graph Canvas */}
         <div className="flex-1 relative overflow-hidden">
-          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} />
+          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} />
+
+          {/* Timeline Slider */}
+          <TimelineSlider 
+            activeQuarter={activeQuarter} 
+            onQuarterChange={(q) => setActiveQuarter(q)} 
+          />
 
           {/* Right-side Inspector (hidden during tour) */}
           <AnimatePresence>
             {selectedNode && !touring && (
               <InspectorPanel
                 node={selectedNode}
+                segments={segments}
                 onClose={() => setSelectedNode(null)}
               />
             )}
