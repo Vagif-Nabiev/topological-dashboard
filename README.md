@@ -89,8 +89,4 @@ topological-dashboard/
 - [x] Enriched Node Inspector panel (degree, betweenness, community, neighbors)
 - [x] Customer Segments view integration
 - [x] Auto-pan "Discovery Tour" mode
-
-## 🔒 Security
-
-- **Never commit** `.env` files, raw `.csv` data, or `kaggle.json`
-- All sensitive files are covered by `.gitignore`
+- [x] Dual-Theme Graph Toggle: Seamlessly switch between Light Data Journalism (concentric) and Dark Cyber Topology (organic) modes

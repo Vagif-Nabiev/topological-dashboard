@@ -103,8 +103,14 @@
 
 @layer utilities {
 
+  /* Light canvas dot grid */
+  .canvas-dots-light {
+    background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
   /* Dark canvas dot grid */
-  .canvas-dots {
+  .canvas-dots-dark {
     background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
     background-size: 20px 20px;
   }

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward } from 'lucide-react'
+import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward, Sun, Moon } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import NetworkGraph from './NetworkGraph'
 
@@ -747,6 +747,7 @@ function App() {
   const [activePanel, setActivePanel] = useState('network')
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [activeQuarter, setActiveQuarter] = useState(null)
+  const [graphTheme, setGraphTheme] = useState('light')
 
   // Tour state
   const [touring, setTouring] = useState(false)
@@ -994,6 +995,14 @@ function App() {
               </div>
             </div>
             <button
+              onClick={() => setGraphTheme(t => t === 'light' ? 'dark' : 'light')}
+              className="flex items-center justify-center p-1.5 rounded-md border border-border text-muted hover:bg-raised transition-colors mr-2"
+              title="Toggle Graph Theme"
+            >
+              {graphTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+            </button>
+
+            <button
               onClick={touring ? stopTour : startTour}
               className={`flex items-center gap-1.5 text-xs ${touring ? 'bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-md font-semibold transition-colors' : 'btn-terra'}`}
             >
@@ -1004,7 +1013,7 @@ function App() {
 
         {/* Graph Canvas */}
         <div className="flex-1 relative overflow-hidden">
-          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} />
+          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} theme={graphTheme} />
 
           {/* Timeline Slider */}
           <TimelineSlider 

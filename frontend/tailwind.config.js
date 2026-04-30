@@ -7,19 +7,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Warm Shell (UI chrome)
-        shell:       '#FAFAF9',
-        surface:     '#F5F5F4',
-        raised:      '#E7E5E4',
-        ink:         '#1C1917',
-        muted:       '#57534E',
-        border:      '#D6D3D1',
+        // Light Canvas (Data Journalism Aesthetic)
+        shell:       '#F8FAFC', // slate-50
+        surface:     '#FFFFFF',
+        raised:      '#F1F5F9', // slate-100
+        ink:         '#0F172A', // slate-900
+        muted:       '#64748B', // slate-500
+        border:      '#E2E8F0', // slate-200
         // Primary actions
-        terra:       '#C2410C',
-        terraHover:  '#9A3412',
+        terra:       '#EA580C', // orange-600
+        terraHover:  '#C2410C', // orange-700
         amber:       '#F59E0B',
-        // Dark canvas (graph area)
-        canvas:      '#1C1917',
+        // Dark canvas (graph area) now identical to shell for seamless look
+        canvas:      '#F8FAFC',
         // Graph node colors
         hub:         '#3B82F6',
         bridge:      '#0D9488',
