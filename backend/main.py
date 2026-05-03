@@ -1,18 +1,35 @@
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from typing import Optional, Dict
+import pandas as pd
+import numpy as np
+import os, io, json, tempfile, shutil
 
 app = FastAPI(title="Topological Product Network Analysis API")
 
+ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-import pandas as pd
-import os
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc):
+    import traceback
+    err = traceback.format_exc()
+    print("GLOBAL ERROR:", err)
+    from fastapi.responses import JSONResponse
+    origin = request.headers.get("origin")
+    headers = {}
+    if origin in ALLOWED_ORIGINS:
+        headers["Access-Control-Allow-Origin"] = origin
+    return JSONResponse(status_code=500, content={"detail": err}, headers=headers)
+
 from scripts.segmentation import run_segmentation
 from scripts.association_rules import run_association_rules
 from scripts.network_builder import build_network
@@ -24,68 +41,120 @@ app_state = {
     "segmentation": None,
     "recommendation_cache": {},
     "flow_list": [],
-    "is_loaded": False
+    "is_loaded": False,
+    "quarters": [],
+    "temporal_networks": {},
+    "dataset_name": None,
+    "dataset_rows": 0,
+    "dataset_columns": [],
 }
 
-@app.on_event("startup")
-async def startup_event():
+
+
+COLUMN_PATTERNS = {
+    "order_id": ["order", "transaction", "invoice", "basket", "receipt", "order_id", "txn", "bill"],
+    "product_category_name": ["product", "category", "item", "sku", "description", "product_name", "goods", "class"],
+    "customer_unique_id": ["customer", "user", "buyer", "client", "member", "account", "cust"],
+    "order_purchase_timestamp": ["date", "time", "timestamp", "created", "purchased", "ordered"],
+    "price": ["price", "amount", "total", "revenue", "value", "cost", "spend", "payment", "sum", "monetary"],
+}
+
+def _score_column(col_name: str, keywords: list[str]) -> int:
+    """Return a relevance score for how well a column name matches a set of keywords."""
+    col_lower = col_name.lower().strip()
+    score = 0
+    for kw in keywords:
+        if col_lower == kw:
+            score += 100        # exact match
+        elif kw in col_lower:
+            score += 50         # substring match
+    return score
+
+def auto_detect_columns(df: pd.DataFrame) -> dict:
     """
-    Runs the full analytical pipeline once when the server starts.
-    Caches all results in memory so API requests are instant.
+    Attempt to map DataFrame columns to the standard schema.
+    Returns: {"order_id": "detected_col", ...}  (None for undetected optional cols)
     """
-    print("\n" + "="*50)
-    print("TOPOLOGICAL DATA ENGINE — STARTUP")
-    print("="*50)
-    
-    master_path = "data/processed/master_data.csv"
-    if not os.path.exists(master_path):
-        print("CRITICAL ERROR: master_data.csv not found! Run data_loader.py first.")
-        return
-        
-    print("1. Loading Master Dataset...")
-    df = pd.read_csv(master_path)
-    
-    # 2. Customer Segmentation (RFM + K-Means)
+    mapping = {}
+    used_cols = set()
+
+    # Detect in priority order: order_id and product are required
+    for target_col, keywords in COLUMN_PATTERNS.items():
+        best_score = 0
+        best_col = None
+        for col in df.columns:
+            if col in used_cols:
+                continue
+            s = _score_column(col, keywords)
+            if s > best_score:
+                best_score = s
+                best_col = col
+        if best_col and best_score > 0:
+            mapping[target_col] = best_col
+            used_cols.add(best_col)
+        else:
+            mapping[target_col] = None
+
+    return mapping
+
+def _validate_mapping(mapping: dict) -> list[str]:
+    """Return list of missing REQUIRED columns."""
+    required = ["order_id", "product_category_name"]
+    return [k for k in required if not mapping.get(k)]
+
+def _normalize_dataframe(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
+    """Rename columns to standard schema and keep only relevant ones."""
+    rename_map = {}
+    keep_cols = []
+    for standard_name, original_col in mapping.items():
+        if original_col and original_col in df.columns:
+            rename_map[original_col] = standard_name
+            keep_cols.append(original_col)
+
+    result = df[keep_cols].copy().rename(columns=rename_map)
+    return result
+
+
+def run_pipeline(df: pd.DataFrame, dataset_name: str = "uploaded"):
+    """
+    Run the full analytical pipeline on a DataFrame and store results in app_state.
+    """
+    print("\n" + "=" * 50)
+    print(f"PIPELINE — Processing '{dataset_name}' ({len(df)} rows)")
+    print("=" * 50)
+
+    # 1. Customer Segmentation (RFM + K-Means) — gracefully skips if columns missing
     seg_results = run_segmentation(df)
     app_state["segmentation"] = seg_results
-    
-    # 3. Co-occurrence Matrix (Association Rules)
-    assoc_results = run_association_rules(df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"))
+
+    # 2. Co-occurrence Matrix (Association Rules)
+    assoc_results = run_association_rules(
+        df, min_support=0.0001, min_lift=1.0,
+        cluster_labels=seg_results.get("cluster_labels")
+    )
     rules_df = assoc_results["rules_df"]
     app_state["top_category"] = assoc_results["top_category"]
     category_volumes = assoc_results.get("category_volumes", {})
     category_metrics = assoc_results.get("category_metrics", {})
-    
-    # Export top rules for academic report
-    if not rules_df.empty:
-        os.makedirs("../reports/artifacts", exist_ok=True)
-        rules_df.head(20).to_csv("../reports/artifacts/top_20_rules.csv", index=False)
-    
-    # 4. Topological Network (NetworkX) — now receives category_volumes for richer nodes
+
+    # 3. Topological Network (NetworkX)
     net_results = build_network(rules_df, category_volumes=category_volumes, category_metrics=category_metrics)
     app_state["network_json"] = net_results["network_json"]
     app_state["metrics"] = net_results["metrics"]
     app_state["recommendation_cache"] = net_results.get("recommendation_cache", {})
     app_state["flow_list"] = net_results.get("flow_list", [])
-    
-    # Export node metrics for academic report
-    if app_state["network_json"]["nodes"]:
-        nodes_data = [node["data"] for node in app_state["network_json"]["nodes"]]
-        # top_neighbors is a list — convert to string for CSV
-        for n in nodes_data:
-            n["top_neighbors"] = str(n.get("top_neighbors", []))
-        pd.DataFrame(nodes_data).to_csv("../reports/artifacts/node_centrality_metrics.csv", index=False)
-    
-    # 5. Temporal Data Slicing
+
+    # 4. Temporal Data Slicing
     app_state["temporal_networks"] = {}
     if 'order_purchase_timestamp' in df.columns:
-        print("5. Generating Temporal Slices...")
-        df['quarter'] = pd.to_datetime(df['order_purchase_timestamp']).dt.to_period('Q').astype(str)
-        quarters = sorted(df['quarter'].unique())
+        print("Generating Temporal Slices...")
+        df_temp = df.copy()
+        df_temp['quarter'] = pd.to_datetime(df_temp['order_purchase_timestamp']).dt.to_period('Q').astype(str)
+        quarters = sorted(df_temp['quarter'].unique())
         app_state["quarters"] = quarters
-        
+
         for q in quarters:
-            q_df = df[df['quarter'] == q].copy()
+            q_df = df_temp[df_temp['quarter'] == q].copy()
             q_assoc = run_association_rules(q_df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"))
             q_rules = q_assoc["rules_df"]
             if not q_rules.empty:
@@ -97,10 +166,228 @@ async def startup_event():
         app_state["quarters"] = []
 
     app_state["is_loaded"] = True
+    app_state["dataset_name"] = dataset_name
+    app_state["dataset_rows"] = len(df)
+    app_state["dataset_columns"] = list(df.columns)
+
     node_count = len(app_state["network_json"]["nodes"])
     edge_count = len(app_state["network_json"]["edges"])
     print(f"\n✅ ENGINE READY: {node_count} nodes, {edge_count} edges cached.")
-    print("="*50 + "\n")
+    print("=" * 50 + "\n")
+
+    return {"nodes": node_count, "edges": edge_count}
+
+@app.on_event("startup")
+async def startup_event():
+    """
+    Runs the full analytical pipeline once when the server starts.
+    Caches all results in memory so API requests are instant.
+    """
+    print("\n" + "=" * 50)
+    print("TOPOLOGICAL DATA ENGINE — STARTUP")
+    print("=" * 50)
+
+    master_path = "data/processed/master_data.csv"
+    if not os.path.exists(master_path):
+        print("No default dataset found. Waiting for file upload.")
+        return
+
+    print("1. Loading Master Dataset...")
+    df = pd.read_csv(master_path)
+    run_pipeline(df, dataset_name="Brazilian E-Commerce (Olist)")
+
+    # Export artifacts for academic report (only for default dataset)
+    try:
+        os.makedirs("../reports/artifacts", exist_ok=True)
+        assoc_results = run_association_rules(df, min_support=0.0001, min_lift=1.0)
+        if not assoc_results["rules_df"].empty:
+            assoc_results["rules_df"].head(20).to_csv("../reports/artifacts/top_20_rules.csv", index=False)
+        if app_state["network_json"]["nodes"]:
+            nodes_data = [node["data"] for node in app_state["network_json"]["nodes"]]
+            for n in nodes_data:
+                n["top_neighbors"] = str(n.get("top_neighbors", []))
+            pd.DataFrame(nodes_data).to_csv("../reports/artifacts/node_centrality_metrics.csv", index=False)
+    except Exception as e:
+        print(f"Report export skipped: {e}")
+
+
+MAX_UPLOAD_SIZE = 50 * 1024 * 1024  # 50 MB
+
+def _read_uploaded_file(filename: str, content: bytes) -> pd.DataFrame:
+    """Parse uploaded file bytes into a DataFrame based on extension."""
+    ext = os.path.splitext(filename)[1].lower()
+
+    if ext in (".csv", ".tsv"):
+        sep = "\t" if ext == ".tsv" else ","
+        # Try different encodings
+        for encoding in ["utf-8", "latin-1", "cp1252"]:
+            try:
+                return pd.read_csv(io.BytesIO(content), sep=sep, encoding=encoding)
+            except UnicodeDecodeError:
+                continue
+        raise ValueError("Could not decode file with any supported encoding")
+    elif ext in (".xlsx", ".xls"):
+        return pd.read_excel(io.BytesIO(content))
+    elif ext == ".json":
+        data = json.loads(content)
+        if isinstance(data, list):
+            return pd.DataFrame(data)
+        elif isinstance(data, dict):
+            # Try to find the array key
+            for v in data.values():
+                if isinstance(v, list):
+                    return pd.DataFrame(v)
+            return pd.DataFrame([data])
+        raise ValueError("Unsupported JSON structure")
+    else:
+        raise ValueError(f"Unsupported file type: {ext}. Use CSV, TSV, XLSX, XLS, or JSON.")
+
+
+# Store last uploaded bytes for re-mapping
+_upload_cache = {"filename": None, "content": None}
+
+@app.post("/api/upload")
+async def upload_file(file: UploadFile = File(...)):
+    """
+    Upload a data file and auto-detect columns.
+    Runs the full pipeline if detection succeeds.
+    Returns column mapping + stats on success,
+    or available columns on detection failure (422).
+    """
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_SIZE:
+        raise HTTPException(status_code=413, detail=f"File too large. Maximum size is {MAX_UPLOAD_SIZE // (1024*1024)}MB.")
+
+    # Parse the file
+    try:
+        df = _read_uploaded_file(file.filename, content)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse file: {str(e)}")
+
+    if df.empty:
+        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+
+    # Cache for potential re-mapping
+    _upload_cache["filename"] = file.filename
+    _upload_cache["content"] = content
+
+    # Auto-detect columns
+    mapping = auto_detect_columns(df)
+    missing = _validate_mapping(mapping)
+
+    if missing:
+        # Return available columns so frontend can show mapping UI
+        return {
+            "status": "mapping_required",
+            "message": f"Could not auto-detect required columns: {missing}",
+            "available_columns": list(df.columns),
+            "detected_mapping": {k: v for k, v in mapping.items() if v},
+            "sample_data": df.head(3).to_dict(orient="records"),
+        }
+
+    # Normalize and run pipeline
+    normalized_df = _normalize_dataframe(df, mapping)
+    try:
+        stats = run_pipeline(normalized_df, dataset_name=file.filename)
+    except Exception as e:
+        import traceback
+        err = traceback.format_exc()
+        print("PIPELINE ERROR:", err)
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return {
+        "status": "success",
+        "message": f"Dataset loaded successfully!",
+        "dataset_name": file.filename,
+        "rows": len(normalized_df),
+        "column_mapping": {k: v for k, v in mapping.items() if v},
+        "nodes": stats["nodes"],
+        "edges": stats["edges"],
+    }
+
+
+class ColumnMappingRequest(BaseModel):
+    order_id: str
+    product_category_name: str
+    customer_unique_id: Optional[str] = None
+    order_purchase_timestamp: Optional[str] = None
+    price: Optional[str] = None
+
+
+@app.post("/api/upload/map")
+async def upload_with_mapping(mapping_req: ColumnMappingRequest):
+    """
+    Re-process the last uploaded file with manual column mapping.
+    """
+    if not _upload_cache["content"]:
+        raise HTTPException(status_code=400, detail="No file uploaded yet. Upload a file first.")
+
+    try:
+        df = _read_uploaded_file(_upload_cache["filename"], _upload_cache["content"])
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to re-parse file: {str(e)}")
+
+    mapping = mapping_req.dict()
+    # Remove None values
+    mapping = {k: v for k, v in mapping.items() if v is not None}
+
+    # Validate that mapped columns exist
+    for standard_name, original_col in mapping.items():
+        if original_col not in df.columns:
+            raise HTTPException(status_code=400, detail=f"Column '{original_col}' not found in the uploaded file.")
+
+    normalized_df = _normalize_dataframe(df, mapping)
+    try:
+        stats = run_pipeline(normalized_df, dataset_name=_upload_cache["filename"])
+    except Exception as e:
+        import traceback
+        err = traceback.format_exc()
+        print("PIPELINE ERROR:", err)
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return {
+        "status": "success",
+        "message": "Dataset loaded with custom mapping!",
+        "dataset_name": _upload_cache["filename"],
+        "rows": len(normalized_df),
+        "column_mapping": mapping,
+        "nodes": stats["nodes"],
+        "edges": stats["edges"],
+    }
+
+
+@app.get("/api/upload/status")
+async def upload_status():
+    """Check current dataset status."""
+    return {
+        "is_loaded": app_state["is_loaded"],
+        "dataset_name": app_state["dataset_name"],
+        "dataset_rows": app_state["dataset_rows"],
+        "node_count": len(app_state["network_json"]["nodes"]),
+        "edge_count": len(app_state["network_json"]["edges"]),
+    }
+
+
+@app.post("/api/upload/reset")
+async def reset_to_demo():
+    """Reset back to the default Brazilian E-Commerce dataset."""
+    master_path = "data/processed/master_data.csv"
+    if not os.path.exists(master_path):
+        raise HTTPException(status_code=404, detail="Default dataset not found.")
+
+    df = pd.read_csv(master_path)
+    run_pipeline(df, dataset_name="Brazilian E-Commerce (Olist)")
+    _upload_cache["filename"] = None
+    _upload_cache["content"] = None
+
+    return {
+        "status": "success",
+        "message": "Reset to default dataset.",
+        "dataset_name": "Brazilian E-Commerce (Olist)",
+        "nodes": len(app_state["network_json"]["nodes"]),
+        "edges": len(app_state["network_json"]["edges"]),
+    }
+
 
 @app.get("/")
 async def root():
@@ -162,7 +449,7 @@ async def get_recommendations(category: str = Query(..., description="Category t
         if not matches:
             return {"category": category, "recommendations": [], "error": "Category not found"}
         category = matches[0]
-    
+
     return {
         "category": category,
         "recommendations": cache[category]
@@ -236,5 +523,3 @@ async def get_categories():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
-
-

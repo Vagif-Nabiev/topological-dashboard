@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward, Sun, Moon } from 'lucide-react'
+import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward, Sun, Moon, Upload, RefreshCw, CheckCircle, AlertTriangle, Loader } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import NetworkGraph from './NetworkGraph'
 
 // Sidebar navigation items
 const NAV_ITEMS = [
   { id: 'network', icon: Network, label: 'Network' },
+  { id: 'upload', icon: Upload, label: 'Upload Data' },
   { id: 'flow', icon: Activity, label: 'Flow Analysis' },
   { id: 'segments', icon: Users, label: 'Segments' },
   { id: 'recommender', icon: Star, label: 'Recommender' },
@@ -374,6 +375,224 @@ function SegmentsPanel({ segmentsData }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// --- Upload Panel ---
+function UploadPanel({ onUploadSuccess }) {
+  const [dragOver, setDragOver] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [result, setResult] = useState(null); // {status, message, ...}
+  const [error, setError] = useState(null);
+  const [mapping, setMapping] = useState({});
+  const [availableCols, setAvailableCols] = useState([]);
+  const fileInputRef = useRef(null);
+
+  const ACCEPTED = '.csv,.tsv,.xlsx,.xls,.json';
+
+  const handleFile = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    setError(null);
+    setResult(null);
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await fetch('http://localhost:8000/api/upload', { method: 'POST', body: formData });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data.detail || 'Upload failed');
+        setUploading(false);
+        return;
+      }
+
+      if (data.status === 'mapping_required') {
+        setAvailableCols(data.available_columns || []);
+        const detected = data.detected_mapping || {};
+        setMapping({
+          order_id: detected.order_id || '',
+          product_category_name: detected.product_category_name || '',
+          customer_unique_id: detected.customer_unique_id || '',
+          order_purchase_timestamp: detected.order_purchase_timestamp || '',
+          price: detected.price || '',
+        });
+        setResult(data);
+        setUploading(false);
+        return;
+      }
+
+      setResult(data);
+      setUploading(false);
+      if (data.status === 'success' && onUploadSuccess) onUploadSuccess();
+    } catch (e) {
+      setError('Connection error. Is the backend running?');
+      setUploading(false);
+    }
+  };
+
+  const handleMapSubmit = async () => {
+    setUploading(true);
+    setError(null);
+    try {
+      const body = {};
+      for (const [k, v] of Object.entries(mapping)) {
+        if (v) body[k] = v;
+      }
+      const res = await fetch('http://localhost:8000/api/upload/map', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.detail || 'Mapping failed');
+        setUploading(false);
+        return;
+      }
+      setResult(data);
+      setAvailableCols([]);
+      setUploading(false);
+      if (data.status === 'success' && onUploadSuccess) onUploadSuccess();
+    } catch (e) {
+      setError('Connection error.');
+      setUploading(false);
+    }
+  };
+
+  const handleReset = async () => {
+    setUploading(true);
+    setError(null);
+    try {
+      const res = await fetch('http://localhost:8000/api/upload/reset', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) { setError(data.detail || 'Reset failed'); setUploading(false); return; }
+      setResult(data);
+      setUploading(false);
+      if (onUploadSuccess) onUploadSuccess();
+    } catch (e) {
+      setError('Connection error.');
+      setUploading(false);
+    }
+  };
+
+  const onDrop = (e) => { e.preventDefault(); setDragOver(false); handleFile(e.dataTransfer.files[0]); };
+  const onDragOver = (e) => { e.preventDefault(); setDragOver(true); };
+  const onDragLeave = () => setDragOver(false);
+
+  return (
+    <div className="p-4 space-y-4">
+      <h3 className="data-label">Upload Dataset</h3>
+
+      {/* Drop zone */}
+      <div
+        className={`upload-zone ${dragOver ? 'drag-over' : ''} ${uploading ? 'processing' : ''}`}
+        onDrop={onDrop}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onClick={() => !uploading && fileInputRef.current?.click()}
+      >
+        {uploading && <div className="upload-shimmer" />}
+        {uploading ? (
+          <Loader size={28} className="text-terra animate-spin-slow" />
+        ) : (
+          <Upload size={28} className="text-muted" />
+        )}
+        <span className="text-xs font-body text-muted text-center">
+          {uploading ? 'Processing...' : 'Drag & drop or click to upload'}
+        </span>
+        <div className="flex gap-1.5 flex-wrap justify-center">
+          {['CSV', 'XLSX', 'TSV', 'JSON'].map(t => (
+            <span key={t} className="file-badge">{t}</span>
+          ))}
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={ACCEPTED}
+          className="hidden"
+          onChange={(e) => handleFile(e.target.files[0])}
+        />
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg p-3">
+          <AlertTriangle size={14} className="text-red-400 mt-0.5 shrink-0" />
+          <span className="text-xs text-red-400 font-body">{error}</span>
+        </div>
+      )}
+
+      {/* Mapping required */}
+      {result?.status === 'mapping_required' && availableCols.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+            <AlertTriangle size={14} className="text-amber-400 mt-0.5 shrink-0" />
+            <span className="text-xs text-amber-400 font-body">Auto-detection couldn't find all required columns. Please map them manually.</span>
+          </div>
+
+          {[
+            { key: 'order_id', label: 'Order / Transaction ID', required: true },
+            { key: 'product_category_name', label: 'Product / Category', required: true },
+            { key: 'customer_unique_id', label: 'Customer ID', required: false },
+            { key: 'order_purchase_timestamp', label: 'Date / Timestamp', required: false },
+            { key: 'price', label: 'Price / Amount', required: false },
+          ].map(field => (
+            <div key={field.key}>
+              <label className="text-[10px] font-data text-muted uppercase tracking-wider block mb-1">
+                {field.label} {field.required && <span className="text-terra">*</span>}
+              </label>
+              <select
+                value={mapping[field.key] || ''}
+                onChange={(e) => setMapping(m => ({ ...m, [field.key]: e.target.value }))}
+                className="w-full bg-surface border border-border rounded-md text-sm text-ink font-body px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-terra"
+              >
+                <option value="">— Select —</option>
+                {availableCols.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+          ))}
+
+          <button
+            onClick={handleMapSubmit}
+            disabled={!mapping.order_id || !mapping.product_category_name}
+            className="btn-terra w-full py-2 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Apply Mapping & Analyze
+          </button>
+        </div>
+      )}
+
+      {/* Success */}
+      {result?.status === 'success' && (
+        <div className="upload-success space-y-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle size={16} className="text-emerald-400" />
+            <span className="text-sm font-body font-semibold text-emerald-400">Dataset Loaded</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: 'Rows', value: result.rows?.toLocaleString() },
+              { label: 'Nodes', value: result.nodes },
+              { label: 'Edges', value: result.edges },
+              { label: 'File', value: result.dataset_name?.split(/[/\\]/).pop() },
+            ].map(item => (
+              <div key={item.label} className="text-center">
+                <div className="text-[9px] text-emerald-400/70 font-data uppercase">{item.label}</div>
+                <div className="text-xs font-data font-semibold text-emerald-300">{item.value ?? '—'}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Reset button */}
+      <button onClick={handleReset} disabled={uploading} className="btn-ghost w-full py-2 flex items-center justify-center gap-2 text-xs">
+        <RefreshCw size={12} /> Reset to Demo Dataset
+      </button>
     </div>
   );
 }
@@ -748,6 +967,8 @@ function App() {
   const [sidebarExpanded, setSidebarExpanded] = useState(false)
   const [activeQuarter, setActiveQuarter] = useState(null)
   const [graphTheme, setGraphTheme] = useState('light')
+  const [dataVersion, setDataVersion] = useState(0)
+  const [datasetName, setDatasetName] = useState(null)
 
   // Tour state
   const [touring, setTouring] = useState(false)
@@ -758,21 +979,33 @@ function App() {
 
   const headline = useRotatingHeadline(clusters);
 
-  useEffect(() => {
+  const refreshAllData = useCallback(() => {
     const url = activeQuarter 
       ? `http://localhost:8000/api/clusters?quarter=${activeQuarter}`
       : 'http://localhost:8000/api/clusters';
-      
     fetch(url)
       .then(res => res.json())
       .then(data => setClusters(data))
-      .catch(err => console.error("Error fetching clusters:", err))
-      
+      .catch(err => console.error("Error fetching clusters:", err));
     fetch('http://localhost:8000/api/segments')
       .then(res => res.json())
       .then(data => setSegments(data.segments))
-      .catch(err => console.error("Error fetching segments:", err))
-  }, [activeQuarter])
+      .catch(err => console.error("Error fetching segments:", err));
+    fetch('http://localhost:8000/api/upload/status')
+      .then(res => res.json())
+      .then(data => setDatasetName(data.dataset_name))
+      .catch(() => {});
+  }, [activeQuarter]);
+
+  useEffect(() => {
+    refreshAllData();
+  }, [activeQuarter, dataVersion, refreshAllData]);
+
+  const handleUploadSuccess = useCallback(() => {
+    setDataVersion(v => v + 1);
+    setActiveQuarter(null);
+    setSelectedNode(null);
+  }, []);
 
   const handleNodeClick = (nodeData) => {
     if (touring) return; // Don't interrupt tour with manual clicks
@@ -940,6 +1173,7 @@ function App() {
             transition={{ type: 'spring', stiffness: 400, damping: 35 }}
             className="bg-shell border-r border-border overflow-y-auto overflow-x-hidden z-10 shrink-0"
           >
+            {activePanel === 'upload' && <UploadPanel onUploadSuccess={handleUploadSuccess} />}
             {activePanel === 'flow' && <FlowPanel graphRef={graphRef} />}
             {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} />}
             {activePanel === 'segments' && (
@@ -957,6 +1191,11 @@ function App() {
             <h1 className="font-editorial font-bold text-lg text-ink tracking-tight">
               Topological Data Engine
             </h1>
+            {datasetName && (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-terra/10 text-terra text-[10px] font-data font-bold tracking-wider uppercase">
+                {datasetName.length > 25 ? datasetName.slice(0, 25) + '…' : datasetName}
+              </span>
+            )}
             <div className="hidden md:block w-px h-6 bg-border"></div>
             <AnimatePresence mode="wait">
               <motion.p
@@ -1013,7 +1252,7 @@ function App() {
 
         {/* Graph Canvas */}
         <div className="flex-1 relative overflow-hidden">
-          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} theme={graphTheme} />
+          <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} theme={graphTheme} dataVersion={dataVersion} />
 
           {/* Timeline Slider */}
           <TimelineSlider 
@@ -1049,5 +1288,4 @@ function App() {
     </div>
   )
 }
-
 export default App

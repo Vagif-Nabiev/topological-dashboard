@@ -206,7 +206,7 @@ const getStylesheet = (theme) => {
   ];
 };
 
-const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light' }, ref) => {
+const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVersion = 0 }, ref) => {
   const [elements, setElements] = useState([]);
   const onNodeClickRef = useRef(onNodeClick);
   onNodeClickRef.current = onNodeClick;
@@ -294,7 +294,7 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light' }, ref)
         }
       })
       .catch(err => console.error("Error fetching network:", err));
-  }, [quarter]);
+  }, [quarter, dataVersion]);
 
   // Handle Theme Change Dynamically
   useEffect(() => {

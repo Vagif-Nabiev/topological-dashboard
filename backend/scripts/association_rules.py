@@ -16,15 +16,19 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     df_clean = df.dropna(subset=['product_category_name']).copy()
     
     print("Pivoting data to create transaction matrix...")
-    basket = (df_clean.groupby(['order_id', 'product_category_name'])['product_id']
-              .count().unstack().reset_index().fillna(0)
+    # Use groupby size so we do not require a product_id column
+    basket = (df_clean.groupby(['order_id', 'product_category_name'])
+              .size().unstack().reset_index().fillna(0)
               .set_index('order_id'))
     
     basket_bool = (basket > 0).astype(int)
     
     print("Computing Product Co-occurrence Matrix (Dot Product)...")
     co_matrix = basket_bool.T.dot(basket_bool)
-    np.fill_diagonal(co_matrix.values, 0)
+    
+    co_matrix_vals = co_matrix.to_numpy(copy=True)
+    np.fill_diagonal(co_matrix_vals, 0)
+    co_matrix = pd.DataFrame(co_matrix_vals, index=co_matrix.index, columns=co_matrix.columns)
     
     print("Filtering for meaningful connections...")
     co_matrix.index.name = None
@@ -33,8 +37,8 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     edges = co_matrix.stack().reset_index()
     edges.columns = ['antecedents', 'consequents', 'weight']
     
-    # Lowered to 5 co-purchases to capture 25-35 nodes (was 10)
-    min_frequency = 5
+    # Lowered to 2 co-purchases to surface more edges on small datasets
+    min_frequency = 2
     rules = edges[edges['weight'] >= min_frequency].copy()
     
     if rules.empty:
@@ -52,7 +56,7 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     category_volumes = df_clean.groupby('product_category_name')['order_id'].nunique()
     
     # Calculate additional metrics for nodes (AOV and Segments)
-    if 'price' in df_clean.columns:
+    if 'price' in df_clean.columns and df_clean['price'].notna().any():
         aov_series = df_clean.groupby('product_category_name')['price'].mean()
     else:
         aov_series = pd.Series(0, index=category_volumes.index)
@@ -64,8 +68,7 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
         segment_counts = pd.DataFrame()
     
     # Cap at top 40 categories by purchase volume to avoid visual noise
-    all_cats = set(rules['antecedents'].tolist() + rules['consequents'].tolist())
-    top_cats = (category_volumes[category_volumes.index.isin(all_cats)]
+    top_cats = (category_volumes
                 .sort_values(ascending=False)
                 .head(40)
                 .index.tolist())

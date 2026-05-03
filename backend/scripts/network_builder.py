@@ -27,10 +27,37 @@ def build_network(rules_df: pd.DataFrame, category_volumes: dict = None, categor
     G = nx.Graph()
     
     if rules_df.empty:
-        print("Warning: Empty rules dataframe. Returning empty network.")
+        print("Warning: Empty rules dataframe. Building node-only network.")
+        category_volumes = category_volumes or {}
+        category_metrics = category_metrics or {}
+
+        nodes = []
+        for cat, vol in category_volumes.items():
+            metrics = category_metrics.get(cat, {})
+            nodes.append({
+                "data": {
+                    "id": str(cat),
+                    "label": str(cat).replace("_", " ").title(),
+                    "type": "transactional",
+                    "centrality": 0,
+                    "betweenness": 0,
+                    "degree": 0,
+                    "purchase_count": int(vol),
+                    "size": 20,
+                    "community": -1,
+                    "top_neighbors": [],
+                    "avg_order_value": metrics.get("avg_order_value"),
+                    "segment_distribution": metrics.get("segment_distribution"),
+                }
+            })
+
         return {
-            "network_json": {"nodes": [], "edges": []},
-            "metrics": {},
+            "network_json": {"nodes": nodes, "edges": []},
+            "metrics": {
+                "network_density": 0,
+                "node_count": len(nodes),
+                "edge_count": 0,
+            },
             "recommendation_cache": {},
             "flow_list": []
         }

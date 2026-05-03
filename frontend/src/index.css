@@ -99,6 +99,71 @@
   .flow-bar-fill {
     @apply h-full rounded-full bg-terra transition-all duration-500;
   }
+
+  /* Upload drop zone */
+  .upload-zone {
+    @apply relative flex flex-col items-center justify-center gap-3
+           border-2 border-dashed border-border rounded-xl
+           p-8 cursor-pointer
+           transition-all duration-300 ease-out;
+  }
+
+  .upload-zone:hover {
+    @apply border-terra bg-terra/5;
+  }
+
+  .upload-zone.drag-over {
+    @apply border-terra bg-terra/10 scale-[1.02];
+    box-shadow: 0 0 0 4px rgba(180, 83, 9, 0.08);
+  }
+
+  .upload-zone.processing {
+    @apply border-terra/40 pointer-events-none;
+  }
+
+  /* Shimmer animation for processing state */
+  .upload-shimmer {
+    @apply absolute inset-0 rounded-xl overflow-hidden;
+  }
+
+  .upload-shimmer::after {
+    content: '';
+    @apply absolute inset-0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(180, 83, 9, 0.06) 50%,
+      transparent 100%
+    );
+    animation: shimmer 1.8s ease-in-out infinite;
+  }
+
+  @keyframes shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  /* File type badges */
+  .file-badge {
+    @apply inline-flex items-center px-2 py-0.5 rounded text-[9px]
+           font-data font-bold tracking-wider uppercase
+           bg-raised text-muted border border-border;
+  }
+
+  /* Upload success card */
+  .upload-success {
+    @apply bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-4;
+  }
+
+  /* Spin animation for loader */
+  .animate-spin-slow {
+    animation: spin 1.5s linear infinite;
+  }
+
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
 }
 
 @layer utilities {

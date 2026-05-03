@@ -17,14 +17,23 @@ def run_segmentation(df: pd.DataFrame, n_clusters: int = 4):
     """
     print("--- Running Customer Segmentation (RFM + K-Means) ---")
     
-    # Ensure datetime format
+    # Check for required columns — gracefully skip if missing
+    required_cols = ['order_purchase_timestamp', 'customer_unique_id', 'price']
+    missing = [c for c in required_cols if c not in df.columns]
+    if missing:
+        print(f"Segmentation skipped — missing columns: {missing}")
+        return {"cluster_summary": [], "cluster_labels": {}, "rfm_df": pd.DataFrame()}
+    
+    #date bazen date tipinde olmuyor bu yüzden date tipine çeviriyoruz
     if not pd.api.types.is_datetime64_any_dtype(df['order_purchase_timestamp']):
         df['order_purchase_timestamp'] = pd.to_datetime(df['order_purchase_timestamp'])
 
     # Calculate current date for Recency (usually latest date in dataset + 1 day)
+    # receny hesabında en son satın alma tarihinden bugüne kaç gün geçti?
     now = df['order_purchase_timestamp'].max() + pd.Timedelta(days=1)
     
     # 1. Calculate RFM features
+    #column adlarını değiştiriyoruz kısaca
     rfm = df.groupby('customer_unique_id').agg({
         'order_purchase_timestamp': lambda x: (now - x.max()).days, # Recency
         'order_id': 'nunique', # Frequency
@@ -36,6 +45,7 @@ def run_segmentation(df: pd.DataFrame, n_clusters: int = 4):
     })
     
     # 2. Scale the Data (Crucial for K-Means as it uses Euclidean distance)
+    #aralardaki fark çok farklıdır 
     scaler = StandardScaler()
     rfm_scaled = scaler.fit_transform(rfm)
     
