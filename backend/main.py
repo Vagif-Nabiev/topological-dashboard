@@ -1,10 +1,11 @@
 from fastapi import FastAPI, Query, UploadFile, File, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, Dict
 import pandas as pd
 import numpy as np
-import os, io, json, tempfile, shutil
+import os, io, json, tempfile, shutil, traceback
 
 app = FastAPI(title="Topological Product Network Analysis API")
 
@@ -20,10 +21,8 @@ app.add_middleware(
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
-    import traceback
     err = traceback.format_exc()
     print("GLOBAL ERROR:", err)
-    from fastapi.responses import JSONResponse
     origin = request.headers.get("origin")
     headers = {}
     if origin in ALLOWED_ORIGINS:
@@ -290,7 +289,6 @@ async def upload_file(file: UploadFile = File(...)):
     try:
         stats = run_pipeline(normalized_df, dataset_name=file.filename)
     except Exception as e:
-        import traceback
         err = traceback.format_exc()
         print("PIPELINE ERROR:", err)
         raise HTTPException(status_code=500, detail=str(e))
@@ -340,7 +338,6 @@ async def upload_with_mapping(mapping_req: ColumnMappingRequest):
     try:
         stats = run_pipeline(normalized_df, dataset_name=_upload_cache["filename"])
     except Exception as e:
-        import traceback
         err = traceback.format_exc()
         print("PIPELINE ERROR:", err)
         raise HTTPException(status_code=500, detail=str(e))
@@ -522,4 +519,5 @@ async def get_categories():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    port = int(os.getenv("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)

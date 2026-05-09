@@ -43,3 +43,4 @@ reports/artifacts/*.pdf
 /Reference_plan.md
 /skills/
 design.md
+implementation_plan(features-to-be-added).md
