@@ -74,7 +74,7 @@ function AnimatedCounter({ value, duration = 1 }) {
 }
 
 // --- Flow Analysis Panel ---
-function FlowPanel({ graphRef }) {
+function FlowPanel({ graphRef, terminology }) {
   const [flowData, setFlowData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activePair, setActivePair] = useState(null);
@@ -137,7 +137,7 @@ function FlowPanel({ graphRef }) {
 
   return (
     <div className="p-4 space-y-1">
-      <h3 className="data-label mb-3">Top Co-Purchase Pairs</h3>
+      <h3 className="data-label mb-3">{terminology?.flow_label || 'Top Co-Purchase Pairs'}</h3>
       {flowData.map((item, i) => {
         const isSelected = activePair === item.pair.join('-');
         return (
@@ -166,7 +166,7 @@ function FlowPanel({ graphRef }) {
 }
 
 // --- Recommender Panel ---
-function RecommenderPanel({ graphRef }) {
+function RecommenderPanel({ graphRef, terminology }) {
   const [categories, setCategories] = useState([]);
   const [selected, setSelected] = useState('');
   const [results, setResults] = useState([]);
@@ -243,7 +243,7 @@ function RecommenderPanel({ graphRef }) {
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="data-label">Market Basket Recommender</h3>
+        <h3 className="data-label">{terminology?.recommend_label || 'Market Basket Recommender'}</h3>
         {results.length > 0 && (
           <button onClick={handleClear} className="text-xs text-terra hover:text-terra/80 font-semibold transition-colors">
             Clear
@@ -257,7 +257,7 @@ function RecommenderPanel({ graphRef }) {
           onChange={e => setSelected(e.target.value)}
           className="w-full bg-surface border border-border rounded-md text-sm text-ink font-body px-2 py-2 focus:outline-none focus:ring-1 focus:ring-terra"
         >
-          <option value="">Select a category</option>
+          <option value="">Select a {terminology?.node_label?.toLowerCase() || 'category'}</option>
           {categories.map(c => (
             <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
           ))}
@@ -387,9 +387,22 @@ function UploadPanel({ onUploadSuccess }) {
   const [error, setError] = useState(null);
   const [mapping, setMapping] = useState({});
   const [availableCols, setAvailableCols] = useState([]);
+  
+  // Phase 3: Domain Selection State
+  const [domains, setDomains] = useState({});
+  const [selectedDomain, setSelectedDomain] = useState('');
   const fileInputRef = useRef(null);
 
   const ACCEPTED = '.csv,.tsv,.xlsx,.xls,.json';
+
+  useEffect(() => {
+    fetch('http://localhost:8000/api/domains')
+      .then(res => res.json())
+      .then(data => {
+        setDomains(data.domains || {});
+      })
+      .catch(() => {});
+  }, []);
 
   const handleFile = async (file) => {
     if (!file) return;
@@ -399,6 +412,9 @@ function UploadPanel({ onUploadSuccess }) {
 
     const formData = new FormData();
     formData.append('file', file);
+    if (selectedDomain) {
+      formData.append('domain', selectedDomain);
+    }
 
     try {
       const res = await fetch('http://localhost:8000/api/upload', { method: 'POST', body: formData });
@@ -484,39 +500,101 @@ function UploadPanel({ onUploadSuccess }) {
   const onDragLeave = () => setDragOver(false);
 
   return (
-    <div className="p-4 space-y-4">
-      <h3 className="data-label">Upload Dataset</h3>
-
-      {/* Drop zone */}
-      <div
-        className={`upload-zone ${dragOver ? 'drag-over' : ''} ${uploading ? 'processing' : ''}`}
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        onDragLeave={onDragLeave}
-        onClick={() => !uploading && fileInputRef.current?.click()}
-      >
-        {uploading && <div className="upload-shimmer" />}
-        {uploading ? (
-          <Loader size={28} className="text-terra animate-spin-slow" />
-        ) : (
-          <Upload size={28} className="text-muted" />
-        )}
-        <span className="text-xs font-body text-muted text-center">
-          {uploading ? 'Processing...' : 'Drag & drop or click to upload'}
-        </span>
-        <div className="flex gap-1.5 flex-wrap justify-center">
-          {['CSV', 'XLSX', 'TSV', 'JSON'].map(t => (
-            <span key={t} className="file-badge">{t}</span>
+    <div className="p-4 space-y-6">
+      
+      {/* 1. Domain Selection */}
+      <div>
+        <h3 className="data-label mb-3">1. Select Domain</h3>
+        <div className="grid grid-cols-1 gap-2">
+          {Object.entries(domains).map(([key, config]) => (
+            <button
+              key={key}
+              onClick={() => setSelectedDomain(key)}
+              className={`p-3 rounded-md border text-left transition-all ${selectedDomain === key ? 'border-terra bg-terra/5 ring-1 ring-terra' : 'border-border bg-surface hover:border-terra/50'}`}
+            >
+              <div className="font-body text-sm font-semibold text-ink mb-1">{config.label}</div>
+              <div className="text-xs text-muted font-body">{config.description}</div>
+            </button>
           ))}
         </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept={ACCEPTED}
-          className="hidden"
-          onChange={(e) => handleFile(e.target.files[0])}
-        />
       </div>
+
+      {selectedDomain && domains[selectedDomain] && (
+        <div className="space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
+          
+          {/* 2. Schema Preview */}
+          <div>
+            <h3 className="data-label mb-2">2. Schema Requirements</h3>
+            <p className="text-[11px] text-muted font-body mb-3">Your CSV must contain these exact column headers:</p>
+            
+            <div className="overflow-x-auto bg-surface border border-border rounded-md mb-3">
+              <table className="w-full text-left border-collapse text-[10px] font-data">
+                <thead>
+                  <tr className="bg-black/5 border-b border-border text-muted">
+                    {Object.values(domains[selectedDomain].columns).map(c => <th key={c} className="p-2 font-semibold whitespace-nowrap border-r border-border last:border-0">{c}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {domains[selectedDomain].example_rows?.map((row, i) => (
+                    <tr key={i} className="border-b border-border/50 last:border-0 text-ink">
+                      {Object.values(domains[selectedDomain].columns).map(c => <td key={c} className="p-2 whitespace-nowrap border-r border-border last:border-0">{row[c]}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            
+            <button
+              onClick={() => {
+                const cols = Object.values(domains[selectedDomain].columns).join(',');
+                const blob = new Blob([cols + '\n'], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${selectedDomain}_template.csv`;
+                a.click();
+              }}
+              className="text-xs text-terra font-semibold hover:underline flex items-center gap-1"
+            >
+              <Upload size={12} className="rotate-180" /> Download Template CSV
+            </button>
+          </div>
+
+          {/* 3. Upload File */}
+          <div>
+            <h3 className="data-label mb-3">3. Upload File</h3>
+            <div
+              className={`upload-zone ${dragOver ? 'drag-over' : ''} ${uploading ? 'processing' : ''}`}
+              onDrop={onDrop}
+              onDragOver={onDragOver}
+              onDragLeave={onDragLeave}
+              onClick={() => !uploading && fileInputRef.current?.click()}
+            >
+              {uploading && <div className="upload-shimmer" />}
+              {uploading ? (
+                <Loader size={28} className="text-terra animate-spin-slow" />
+              ) : (
+                <Upload size={28} className="text-muted" />
+              )}
+              <span className="text-xs font-body text-muted text-center mt-2 block">
+                {uploading ? 'Processing...' : 'Drag & drop or click to upload'}
+              </span>
+              <div className="flex gap-1.5 flex-wrap justify-center mt-2">
+                {['CSV', 'XLSX', 'TSV', 'JSON'].map(t => (
+                  <span key={t} className="file-badge">{t}</span>
+                ))}
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={ACCEPTED}
+                className="hidden"
+                onChange={(e) => handleFile(e.target.files[0])}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Error */}
       {error && (
@@ -598,7 +676,7 @@ function UploadPanel({ onUploadSuccess }) {
 }
 
 // --- Node Inspector Panel (slides from right) ---
-function InspectorPanel({ node, segments, onClose }) {
+function InspectorPanel({ node, segments, terminology, onClose }) {
   if (!node) return null;
 
   // Cytoscape.js serializes arrays/objects in data() to strings.
@@ -621,8 +699,6 @@ function InspectorPanel({ node, segments, onClose }) {
     community: 'bg-amber-500/15 text-amber-400',
     transactional: 'bg-slate-500/15 text-slate-400',
   };
-
-  const aov = node.avg_order_value ? `$${node.avg_order_value.toFixed(2)}` : '—';
 
   return (
     <motion.div
@@ -660,12 +736,16 @@ function InspectorPanel({ node, segments, onClose }) {
             <div className="data-value text-xl">{node.betweenness ?? '—'}</div>
           </div>
           <div className="card p-3">
-            <div className="data-label mb-1">Purchases</div>
+            <div className="data-label mb-1">Frequency</div>
             <div className="data-value text-xl">{typeof node.purchase_count === 'number' ? node.purchase_count.toLocaleString() : '—'}</div>
           </div>
           <div className="card p-3">
-            <div className="data-label mb-1">Avg Order Value</div>
-            <div className="data-value text-xl">{aov}</div>
+            <div className="data-label mb-1">{terminology?.value_label || 'Value'}</div>
+            <div className="data-value text-xl">
+              {node.avg_order_value != null 
+                ? (typeof node.avg_order_value === 'number' ? node.avg_order_value.toFixed(2) : node.avg_order_value) 
+                : '—'}
+            </div>
           </div>
         </div>
 
@@ -679,7 +759,7 @@ function InspectorPanel({ node, segments, onClose }) {
                   <span className="font-body text-ink truncate max-w-[60%]">
                     {String(n.label || n.id || '').replace(/_/g, ' ')}
                   </span>
-                  <span className="font-data text-muted text-xs">{n.co_purchase_count} co-purchases</span>
+                  <span className="font-data text-muted text-xs">{n.co_purchase_count} {terminology?.co_occurrence_label?.toLowerCase() || 'co-occurrences'}</span>
                 </div>
               ))}
             </div>
@@ -977,6 +1057,9 @@ function App() {
   const tourTimerRef = useRef(null)
   const graphRef = useRef(null)
 
+  const [terminology, setTerminology] = useState(null)
+  const [activeDomain, setActiveDomain] = useState('ecommerce')
+
   const headline = useRotatingHeadline(clusters);
 
   const refreshAllData = useCallback(() => {
@@ -987,10 +1070,20 @@ function App() {
       .then(res => res.json())
       .then(data => setClusters(data))
       .catch(err => console.error("Error fetching clusters:", err));
+      
+    fetch('http://localhost:8000/api/active-domain')
+      .then(res => res.json())
+      .then(data => {
+         setActiveDomain(data.domain);
+         setTerminology(data.config.terminology);
+      })
+      .catch(() => {});
+
     fetch('http://localhost:8000/api/segments')
       .then(res => res.json())
       .then(data => setSegments(data.segments))
       .catch(err => console.error("Error fetching segments:", err));
+      
     fetch('http://localhost:8000/api/upload/status')
       .then(res => res.json())
       .then(data => setDatasetName(data.dataset_name))
@@ -1174,8 +1267,8 @@ function App() {
             className="bg-shell border-r border-border overflow-y-auto overflow-x-hidden z-10 shrink-0"
           >
             {activePanel === 'upload' && <UploadPanel onUploadSuccess={handleUploadSuccess} />}
-            {activePanel === 'flow' && <FlowPanel graphRef={graphRef} />}
-            {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} />}
+            {activePanel === 'flow' && <FlowPanel graphRef={graphRef} terminology={terminology} />}
+            {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} terminology={terminology} />}
             {activePanel === 'segments' && (
               <SegmentsPanel segmentsData={segments} />
             )}
@@ -1266,6 +1359,7 @@ function App() {
               <InspectorPanel
                 node={selectedNode}
                 segments={segments}
+                terminology={terminology}
                 onClose={() => setSelectedNode(null)}
               />
             )}
