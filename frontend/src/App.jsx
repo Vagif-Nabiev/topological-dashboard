@@ -291,7 +291,7 @@ function RecommenderPanel({ graphRef, terminology }) {
 }
 
 // --- Customer Segments Panel ---
-function SegmentsPanel({ segmentsData }) {
+function SegmentsPanel({ segmentsData, terminology }) {
   const [segments, setSegments] = useState([]);
   const [totalCustomers, setTotalCustomers] = useState(0);
 
@@ -312,9 +312,9 @@ function SegmentsPanel({ segmentsData }) {
 
   return (
     <div className="p-4 space-y-4">
-      <h3 className="data-label">Customer Segments</h3>
+      <h3 className="data-label">{terminology?.node_label || 'Customer'} Segments</h3>
       <p className="text-[11px] text-muted font-body">
-        RFM Analysis across {totalCustomers.toLocaleString()} customers
+        Segmentation Analysis across {totalCustomers.toLocaleString()} {terminology?.node_label?.toLowerCase() || 'customers'}
       </p>
 
       {/* Donut Chart */}
@@ -360,16 +360,20 @@ function SegmentsPanel({ segmentsData }) {
             <div className="text-[11px] text-muted font-body mb-2">{seg.description}</div>
             <div className="grid grid-cols-3 gap-1 text-center">
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">Customers</div>
+                <div className="text-[9px] text-muted font-data uppercase">{terminology?.node_label || 'Customers'}</div>
                 <div className="font-data text-xs font-semibold text-ink">{seg.customer_count.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">Avg Spend</div>
-                <div className="font-data text-xs font-semibold text-ink">R${seg.avg_monetary.toFixed(0)}</div>
+                <div className="text-[9px] text-muted font-data uppercase">{seg.dim3_label || 'Value'}</div>
+                <div className="font-data text-xs font-semibold text-ink">
+                  {seg.dim3_val !== undefined ? seg.dim3_val : (seg.avg_monetary ? seg.avg_monetary : '—')}
+                </div>
               </div>
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">Recency</div>
-                <div className="font-data text-xs font-semibold text-ink">{seg.avg_recency.toFixed(0)}d</div>
+                <div className="text-[9px] text-muted font-data uppercase">{seg.dim1_label || 'Recency'}</div>
+                <div className="font-data text-xs font-semibold text-ink">
+                  {seg.dim1_val !== undefined ? `${seg.dim1_val}d` : (seg.avg_recency ? `${seg.avg_recency}d` : '—')}
+                </div>
               </div>
             </div>
           </div>
@@ -1270,7 +1274,7 @@ function App() {
             {activePanel === 'flow' && <FlowPanel graphRef={graphRef} terminology={terminology} />}
             {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} terminology={terminology} />}
             {activePanel === 'segments' && (
-              <SegmentsPanel segmentsData={segments} />
+              <SegmentsPanel segmentsData={segments} terminology={terminology} />
             )}
           </motion.div>
         )}

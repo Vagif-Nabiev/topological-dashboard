@@ -542,6 +542,7 @@ async def get_segments():
         
         # Get dynamic dimension names from config
         dim1, dim2, dim3 = config["segmentation"]["dimensions"]
+        labels = config["segmentation"]["dim_labels"]
         
         segments.append({
             "cluster_id": cluster["cluster"],
@@ -551,9 +552,12 @@ async def get_segments():
             "description": meta.get("description", ""),
             "customer_count": int(cluster["customer_count"]),
             "percentage": round((cluster["customer_count"] / total_customers) * 100, 1) if total_customers else 0,
-            f"avg_{dim1}": round(cluster[f"avg_{dim1}"], 1),
-            f"avg_{dim2}": round(cluster[f"avg_{dim2}"], 2),
-            f"avg_{dim3}": round(cluster[f"avg_{dim3}"], 2),
+            "dim1_val": round(cluster[f"avg_{dim1}"], 1),
+            "dim2_val": round(cluster[f"avg_{dim2}"], 2),
+            "dim3_val": round(cluster[f"avg_{dim3}"], 2),
+            "dim1_label": labels[0].split(' ')[0],  # "Recency"
+            "dim2_label": labels[1].split(' ')[0],  # "Frequency"
+            "dim3_label": labels[2].split(' ')[0],  # "Monetary", "Severity", "Performance"
         })
 
     return {"segments": segments, "total_customers": total_customers}
