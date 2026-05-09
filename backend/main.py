@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Query, UploadFile, File, HTTPException
+from fastapi import FastAPI, Query, UploadFile, File, Form, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -32,6 +32,7 @@ async def global_exception_handler(request, exc):
 from scripts.segmentation import run_segmentation
 from scripts.association_rules import run_association_rules
 from scripts.network_builder import build_network
+from scripts.domain_config import DOMAIN_CONFIGS
 
 app_state = {
     "network_json": {"nodes": [], "edges": []},
@@ -41,6 +42,7 @@ app_state = {
     "recommendation_cache": {},
     "flow_list": [],
     "is_loaded": False,
+    "active_domain": "ecommerce",
     "quarters": [],
     "temporal_networks": {},
     "dataset_name": None,
@@ -114,22 +116,26 @@ def _normalize_dataframe(df: pd.DataFrame, mapping: dict) -> pd.DataFrame:
     return result
 
 
-def run_pipeline(df: pd.DataFrame, dataset_name: str = "uploaded"):
+def run_pipeline(df: pd.DataFrame, dataset_name: str = "uploaded", config: dict = None, domain: str = "ecommerce"):
     """
     Run the full analytical pipeline on a DataFrame and store results in app_state.
     """
+    if config is None:
+        config = DOMAIN_CONFIGS.get(domain, DOMAIN_CONFIGS["ecommerce"])
+
     print("\n" + "=" * 50)
     print(f"PIPELINE — Processing '{dataset_name}' ({len(df)} rows)")
     print("=" * 50)
 
     # 1. Customer Segmentation (RFM + K-Means) — gracefully skips if columns missing
-    seg_results = run_segmentation(df)
+    seg_results = run_segmentation(df, config=config)
     app_state["segmentation"] = seg_results
 
     # 2. Co-occurrence Matrix (Association Rules)
     assoc_results = run_association_rules(
         df, min_support=0.0001, min_lift=1.0,
-        cluster_labels=seg_results.get("cluster_labels")
+        cluster_labels=seg_results.get("cluster_labels"),
+        config=config
     )
     rules_df = assoc_results["rules_df"]
     app_state["top_category"] = assoc_results["top_category"]
@@ -145,16 +151,17 @@ def run_pipeline(df: pd.DataFrame, dataset_name: str = "uploaded"):
 
     # 4. Temporal Data Slicing
     app_state["temporal_networks"] = {}
-    if 'order_purchase_timestamp' in df.columns:
+    time_col = config["columns"]["timestamp"]
+    if time_col in df.columns:
         print("Generating Temporal Slices...")
         df_temp = df.copy()
-        df_temp['quarter'] = pd.to_datetime(df_temp['order_purchase_timestamp']).dt.to_period('Q').astype(str)
+        df_temp['quarter'] = pd.to_datetime(df_temp[time_col]).dt.to_period('Q').astype(str)
         quarters = sorted(df_temp['quarter'].unique())
         app_state["quarters"] = quarters
 
         for q in quarters:
             q_df = df_temp[df_temp['quarter'] == q].copy()
-            q_assoc = run_association_rules(q_df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"))
+            q_assoc = run_association_rules(q_df, min_support=0.0001, min_lift=1.0, cluster_labels=seg_results.get("cluster_labels"), config=config)
             q_rules = q_assoc["rules_df"]
             if not q_rules.empty:
                 q_net = build_network(q_rules, category_volumes=q_assoc.get("category_volumes", {}), category_metrics=q_assoc.get("category_metrics", {}))
@@ -165,6 +172,7 @@ def run_pipeline(df: pd.DataFrame, dataset_name: str = "uploaded"):
         app_state["quarters"] = []
 
     app_state["is_loaded"] = True
+    app_state["active_domain"] = domain
     app_state["dataset_name"] = dataset_name
     app_state["dataset_rows"] = len(df)
     app_state["dataset_columns"] = list(df.columns)
@@ -243,10 +251,10 @@ def _read_uploaded_file(filename: str, content: bytes) -> pd.DataFrame:
 
 
 # Store last uploaded bytes for re-mapping
-_upload_cache = {"filename": None, "content": None}
+_upload_cache = {"filename": None, "content": None, "domain": None}
 
 @app.post("/api/upload")
-async def upload_file(file: UploadFile = File(...)):
+async def upload_file(file: UploadFile = File(...), domain: Optional[str] = Form(None)):
     """
     Upload a data file and auto-detect columns.
     Runs the full pipeline if detection succeeds.
@@ -269,10 +277,19 @@ async def upload_file(file: UploadFile = File(...)):
     # Cache for potential re-mapping
     _upload_cache["filename"] = file.filename
     _upload_cache["content"] = content
+    _upload_cache["domain"] = domain
 
-    # Auto-detect columns
-    mapping = auto_detect_columns(df)
-    missing = _validate_mapping(mapping)
+    # If domain provided, use its config. Otherwise auto-detect.
+    config = DOMAIN_CONFIGS.get(domain) if domain else None
+    
+    if config:
+        mapping = config["columns"]
+        missing = _validate_mapping(mapping) # Technically validate_mapping checks order_id and product_category_name which are generic fallback names.
+        # For domain specific, missing is checked against the config columns.
+        missing = [v for k, v in mapping.items() if not v or v not in df.columns]
+    else:
+        mapping = auto_detect_columns(df)
+        missing = _validate_mapping(mapping)
 
     if missing:
         # Return available columns so frontend can show mapping UI
@@ -285,10 +302,25 @@ async def upload_file(file: UploadFile = File(...)):
         }
 
     # Normalize and run pipeline
-    normalized_df = _normalize_dataframe(df, mapping)
-    try:
-        stats = run_pipeline(normalized_df, dataset_name=file.filename)
-    except Exception as e:
+    # if we used a config, we don't need to normalize. The script will use the config to find the right columns.
+    # But wait, run_pipeline currently expects normalized columns. If we pass config, run_pipeline expects original columns!
+    # Let's normalize only if we don't have a config. Actually, if we have a config, we still normalize to the standard schema for backward compatibility, OR we pass original df and use config.
+    # Since run_pipeline and association_rules use config, let's just pass the original df if domain is provided.
+    if config:
+        try:
+            stats = run_pipeline(df, dataset_name=file.filename, config=config, domain=domain)
+        except Exception as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=str(e))
+    else:
+        normalized_df = _normalize_dataframe(df, mapping)
+        try:
+            stats = run_pipeline(normalized_df, dataset_name=file.filename)
+        except Exception as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=str(e))
         err = traceback.format_exc()
         print("PIPELINE ERROR:", err)
         raise HTTPException(status_code=500, detail=str(e))
@@ -297,7 +329,8 @@ async def upload_file(file: UploadFile = File(...)):
         "status": "success",
         "message": f"Dataset loaded successfully!",
         "dataset_name": file.filename,
-        "rows": len(normalized_df),
+        "domain": domain or "ecommerce",
+        "rows": len(df) if config else len(normalized_df),
         "column_mapping": {k: v for k, v in mapping.items() if v},
         "nodes": stats["nodes"],
         "edges": stats["edges"],
@@ -334,6 +367,12 @@ async def upload_with_mapping(mapping_req: ColumnMappingRequest):
         if original_col not in df.columns:
             raise HTTPException(status_code=400, detail=f"Column '{original_col}' not found in the uploaded file.")
 
+    domain = _upload_cache.get("domain")
+    config = DOMAIN_CONFIGS.get(domain) if domain else None
+
+    # If we have a config, we don't normalize. We just use the custom mapping the user provided to override config?
+    # Wait, if they do manual mapping, they are mapping to standard "ecommerce" columns.
+    # So we normalize and run pipeline without config (so it defaults to ecommerce).
     normalized_df = _normalize_dataframe(df, mapping)
     try:
         stats = run_pipeline(normalized_df, dataset_name=_upload_cache["filename"])
@@ -400,6 +439,17 @@ async def root():
 async def get_quarters():
     """Returns available quarters for timeline slider."""
     return {"quarters": app_state.get("quarters", [])}
+
+@app.get("/api/domains")
+async def get_domains():
+    """Returns available domains and their configurations."""
+    return {"domains": DOMAIN_CONFIGS}
+
+@app.get("/api/active-domain")
+async def get_active_domain():
+    """Returns the currently active domain configuration."""
+    domain = app_state.get("active_domain", "ecommerce")
+    return {"domain": domain, "config": DOMAIN_CONFIGS.get(domain, DOMAIN_CONFIGS["ecommerce"])}
 
 @app.get("/api/network")
 async def get_network(quarter: str = Query(None, description="Optional quarter slice (e.g. 2017-Q1)")):
@@ -474,19 +524,12 @@ async def get_segments():
     if not seg or not seg.get("cluster_summary"):
         return {"segments": [], "total_customers": 0}
 
-    summary = seg["cluster_summary"]  # Already sorted by avg_monetary DESC
+    summary = seg["cluster_summary"]  # Already sorted by config criteria (e.g. monetary DESC)
 
-    # Assign names and colors based on spending rank
-    segment_meta = [
-        {"name": "VIP Champions", "color": "#3B82F6", "icon": "crown",
-         "description": "High-value customers with strong purchase frequency and recent activity. These are the marketplace's most valuable buyers."},
-        {"name": "Loyal Regulars", "color": "#0D9488", "icon": "heart",
-         "description": "Consistent buyers with moderate spending. They purchase regularly and form the stable revenue base of the platform."},
-        {"name": "At-Risk", "color": "#D97706", "icon": "alert",
-         "description": "Previously active customers showing declining engagement. Their recency scores suggest they may be drifting away from the marketplace."},
-        {"name": "Dormant", "color": "#64748B", "icon": "moon",
-         "description": "Low-activity customers with the longest time since last purchase. Re-engagement campaigns could reactivate this segment."},
-    ]
+    # Assign names and colors based on the active domain's segmentation config
+    active_domain = app_state.get("active_domain", "ecommerce")
+    config = DOMAIN_CONFIGS.get(active_domain, DOMAIN_CONFIGS["ecommerce"])
+    segment_meta = config["segmentation"]["segments"]
 
     total_customers = sum(s["customer_count"] for s in summary)
 
@@ -494,19 +537,23 @@ async def get_segments():
     for i, cluster in enumerate(summary):
         meta = segment_meta[i] if i < len(segment_meta) else {
             "name": f"Segment {i+1}", "color": "#94A3B8", "icon": "users",
-            "description": "Additional customer segment."
+            "description": "Additional segment."
         }
+        
+        # Get dynamic dimension names from config
+        dim1, dim2, dim3 = config["segmentation"]["dimensions"]
+        
         segments.append({
             "cluster_id": cluster["cluster"],
             "name": meta["name"],
             "color": meta["color"],
             "icon": meta["icon"],
-            "description": meta["description"],
+            "description": meta.get("description", ""),
             "customer_count": int(cluster["customer_count"]),
             "percentage": round((cluster["customer_count"] / total_customers) * 100, 1) if total_customers else 0,
-            "avg_recency": round(cluster["avg_recency"], 1),
-            "avg_frequency": round(cluster["avg_frequency"], 2),
-            "avg_monetary": round(cluster["avg_monetary"], 2),
+            f"avg_{dim1}": round(cluster[f"avg_{dim1}"], 1),
+            f"avg_{dim2}": round(cluster[f"avg_{dim2}"], 2),
+            f"avg_{dim3}": round(cluster[f"avg_{dim3}"], 2),
         })
 
     return {"segments": segments, "total_customers": total_customers}

@@ -1,9 +1,9 @@
 import pandas as pd
 import numpy as np
 
-def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift: float = 1.5, cluster_labels: dict = None):
+def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift: float = 1.5, cluster_labels: dict = None, config: dict = None):
     """
-    Discovers frequently co-purchased product categories using a Co-occurrence Matrix.
+    Discovers frequently co-occurring items using a Co-occurrence Matrix.
     
     Returns:
         rules_df: DataFrame with (antecedents, consequents, co_purchase_count, lift)
@@ -13,13 +13,24 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     """
     print("--- Running Association Rules (Co-occurrence Matrix) ---")
     
-    df_clean = df.dropna(subset=['product_category_name']).copy()
+    cols = config["columns"] if config else {
+        "entity_id": "customer_unique_id",
+        "item": "product_category_name",
+        "transaction_id": "order_id",
+        "value": "price"
+    }
+    item_col = cols["item"]
+    txn_col = cols["transaction_id"]
+    entity_col = cols["entity_id"]
+    value_col = cols["value"]
+    
+    df_clean = df.dropna(subset=[item_col]).copy()
     
     print("Pivoting data to create transaction matrix...")
-    # Use groupby size so we do not require a product_id column
-    basket = (df_clean.groupby(['order_id', 'product_category_name'])
+    # Use groupby size so we do not require a unique item ID column
+    basket = (df_clean.groupby([txn_col, item_col])
               .size().unstack().reset_index().fillna(0)
-              .set_index('order_id'))
+              .set_index(txn_col))
     
     basket_bool = (basket > 0).astype(int)
     
@@ -53,17 +64,17 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     rules = rules.sort_values('weight', ascending=False)
 
     # Per-category purchase volume (unique orders) — used for node sizing
-    category_volumes = df_clean.groupby('product_category_name')['order_id'].nunique()
+    category_volumes = df_clean.groupby(item_col)[txn_col].nunique()
     
     # Calculate additional metrics for nodes (AOV and Segments)
-    if 'price' in df_clean.columns and df_clean['price'].notna().any():
-        aov_series = df_clean.groupby('product_category_name')['price'].mean()
+    if value_col in df_clean.columns and df_clean[value_col].notna().any():
+        aov_series = df_clean.groupby(item_col)[value_col].mean()
     else:
         aov_series = pd.Series(0, index=category_volumes.index)
 
-    if cluster_labels and 'customer_unique_id' in df_clean.columns:
-        df_clean['cluster'] = df_clean['customer_unique_id'].map(cluster_labels)
-        segment_counts = df_clean.groupby(['product_category_name', 'cluster']).size().unstack(fill_value=0)
+    if cluster_labels and entity_col in df_clean.columns:
+        df_clean['cluster'] = df_clean[entity_col].map(cluster_labels)
+        segment_counts = df_clean.groupby([item_col, 'cluster']).size().unstack(fill_value=0)
     else:
         segment_counts = pd.DataFrame()
     

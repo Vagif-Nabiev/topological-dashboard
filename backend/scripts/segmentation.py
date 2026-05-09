@@ -3,7 +3,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
 import numpy as np
 
-def run_segmentation(df: pd.DataFrame, n_clusters: int = 4):
+def run_segmentation(df: pd.DataFrame, n_clusters: int = 4, config: dict = None):
     """
     Performs Customer Segmentation using RFM Analysis and K-Means clustering.
     
@@ -17,31 +17,44 @@ def run_segmentation(df: pd.DataFrame, n_clusters: int = 4):
     """
     print("--- Running Customer Segmentation (RFM + K-Means) ---")
     
+    cols = config["columns"] if config else {
+        "entity_id": "customer_unique_id",
+        "timestamp": "order_purchase_timestamp", 
+        "transaction_id": "order_id",
+        "value": "price"
+    }
+    
+    entity_col = cols["entity_id"]
+    time_col = cols["timestamp"]
+    txn_col = cols["transaction_id"]
+    value_col = cols["value"]
+
+    dims = config["segmentation"]["dimensions"] if config else ["recency", "frequency", "monetary"]
+    dim1, dim2, dim3 = dims
+
     # Check for required columns — gracefully skip if missing
-    required_cols = ['order_purchase_timestamp', 'customer_unique_id', 'price']
+    required_cols = [time_col, entity_col, value_col]
     missing = [c for c in required_cols if c not in df.columns]
     if missing:
         print(f"Segmentation skipped — missing columns: {missing}")
         return {"cluster_summary": [], "cluster_labels": {}, "rfm_df": pd.DataFrame()}
     
-    #date bazen date tipinde olmuyor bu yüzden date tipine çeviriyoruz
-    if not pd.api.types.is_datetime64_any_dtype(df['order_purchase_timestamp']):
-        df['order_purchase_timestamp'] = pd.to_datetime(df['order_purchase_timestamp'])
+    if not pd.api.types.is_datetime64_any_dtype(df[time_col]):
+        df[time_col] = pd.to_datetime(df[time_col])
 
-    # Calculate current date for Recency (usually latest date in dataset + 1 day)
-    # receny hesabında en son satın alma tarihinden bugüne kaç gün geçti?
-    now = df['order_purchase_timestamp'].max() + pd.Timedelta(days=1)
+    # Calculate current date for Recency
+    now = df[time_col].max() + pd.Timedelta(days=1)
     
-    # 1. Calculate RFM features
-    #column adlarını değiştiriyoruz kısaca
-    rfm = df.groupby('customer_unique_id').agg({
-        'order_purchase_timestamp': lambda x: (now - x.max()).days, # Recency
-        'order_id': 'nunique', # Frequency
-        'price': 'sum' # Monetary
+    # 1. Calculate segment features
+    agg_func = 'mean' if config else 'sum'
+    rfm = df.groupby(entity_col).agg({
+        time_col: lambda x: (now - x.max()).days,
+        txn_col: 'nunique',
+        value_col: agg_func
     }).rename(columns={
-        'order_purchase_timestamp': 'recency',
-        'order_id': 'frequency',
-        'price': 'monetary'
+        time_col: dim1,
+        txn_col: dim2,
+        value_col: dim3
     })
     
     # 2. Scale the Data (Crucial for K-Means as it uses Euclidean distance)
@@ -55,18 +68,17 @@ def run_segmentation(df: pd.DataFrame, n_clusters: int = 4):
     
     # 4. Generate Summary
     cluster_summary = rfm.groupby('cluster').agg({
-        'recency': 'mean',
-        'frequency': 'mean',
-        'monetary': ['mean', 'count']
+        dim1: 'mean',
+        dim2: 'mean',
+        dim3: ['mean', 'count']
     }).round(2)
     
     # Flatten multi-level columns for easier consumption
-    cluster_summary.columns = ['avg_recency', 'avg_frequency', 'avg_monetary', 'customer_count']
+    cluster_summary.columns = [f'avg_{dim1}', f'avg_{dim2}', f'avg_{dim3}', 'customer_count']
     cluster_summary = cluster_summary.reset_index()
     
-    # Basic logic to name clusters based on characteristics (can be tuned)
-    # We'll just sort by monetary value for a simple "tier" mapping
-    cluster_summary = cluster_summary.sort_values(by='avg_monetary', ascending=False)
+    # We'll sort by the third dimension (e.g. monetary/severity/performance)
+    cluster_summary = cluster_summary.sort_values(by=f'avg_{dim3}', ascending=False)
     
     # Map back to dicts for API return
     summary_list = cluster_summary.to_dict('records')
