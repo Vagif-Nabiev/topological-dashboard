@@ -63,7 +63,11 @@ def run_segmentation(df: pd.DataFrame, n_clusters: int = 4, config: dict = None)
     rfm_scaled = scaler.fit_transform(rfm)
     
     # 3. Apply K-Means Clustering
-    kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+    actual_clusters = min(n_clusters, len(rfm))
+    if actual_clusters == 0:
+        return {"cluster_summary": [], "cluster_labels": {}, "rfm_df": pd.DataFrame()}
+
+    kmeans = KMeans(n_clusters=actual_clusters, random_state=42, n_init=10)
     rfm['cluster'] = kmeans.fit_predict(rfm_scaled)
     
     # 4. Generate Summary

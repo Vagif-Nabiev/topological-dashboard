@@ -337,16 +337,8 @@ async def upload_file(file: UploadFile = File(...), domain: Optional[str] = Form
     }
 
 
-class ColumnMappingRequest(BaseModel):
-    order_id: str
-    product_category_name: str
-    customer_unique_id: Optional[str] = None
-    order_purchase_timestamp: Optional[str] = None
-    price: Optional[str] = None
-
-
 @app.post("/api/upload/map")
-async def upload_with_mapping(mapping_req: ColumnMappingRequest):
+async def upload_with_mapping(mapping_req: dict):
     """
     Re-process the last uploaded file with manual column mapping.
     """
@@ -358,11 +350,9 @@ async def upload_with_mapping(mapping_req: ColumnMappingRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Failed to re-parse file: {str(e)}")
 
-    mapping = mapping_req.dict()
-    # Remove None values
+    mapping = mapping_req
     mapping = {k: v for k, v in mapping.items() if v is not None}
 
-    # Validate that mapped columns exist
     for standard_name, original_col in mapping.items():
         if original_col not in df.columns:
             raise HTTPException(status_code=400, detail=f"Column '{original_col}' not found in the uploaded file.")
@@ -370,22 +360,43 @@ async def upload_with_mapping(mapping_req: ColumnMappingRequest):
     domain = _upload_cache.get("domain")
     config = DOMAIN_CONFIGS.get(domain) if domain else None
 
-    # If we have a config, we don't normalize. We just use the custom mapping the user provided to override config?
-    # Wait, if they do manual mapping, they are mapping to standard "ecommerce" columns.
-    # So we normalize and run pipeline without config (so it defaults to ecommerce).
-    normalized_df = _normalize_dataframe(df, mapping)
-    try:
-        stats = run_pipeline(normalized_df, dataset_name=_upload_cache["filename"])
-    except Exception as e:
-        err = traceback.format_exc()
-        print("PIPELINE ERROR:", err)
-        raise HTTPException(status_code=500, detail=str(e))
+    if config:
+        custom_config = config.copy()
+        # The frontend sends mapping like {"student_id": "random_id"}
+        # We need to translate this back to the internal keys like {"entity_id": "random_id"}
+        new_columns = {}
+        for internal_key, display_label in config["columns"].items():
+            new_columns[internal_key] = mapping.get(display_label, display_label)
+            
+        custom_config["columns"] = new_columns
+        try:
+            stats = run_pipeline(df, dataset_name=_upload_cache["filename"], config=custom_config, domain=domain)
+        except KeyError as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=f"Data processing failed. Missing internal column configuration: {str(e)}")
+        except Exception as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=f"Pipeline error: {str(e)}")
+    else:
+        normalized_df = _normalize_dataframe(df, mapping)
+        try:
+            stats = run_pipeline(normalized_df, dataset_name=_upload_cache["filename"])
+        except KeyError as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=f"Data processing failed. Missing internal column configuration: {str(e)}")
+        except Exception as e:
+            err = traceback.format_exc()
+            print("PIPELINE ERROR:", err)
+            raise HTTPException(status_code=500, detail=f"Pipeline error: {str(e)}")
 
     return {
         "status": "success",
         "message": "Dataset loaded with custom mapping!",
         "dataset_name": _upload_cache["filename"],
-        "rows": len(normalized_df),
+        "rows": len(df),
         "column_mapping": mapping,
         "nodes": stats["nodes"],
         "edges": stats["edges"],

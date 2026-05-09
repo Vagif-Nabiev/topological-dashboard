@@ -433,13 +433,16 @@ function UploadPanel({ onUploadSuccess }) {
       if (data.status === 'mapping_required') {
         setAvailableCols(data.available_columns || []);
         const detected = data.detected_mapping || {};
-        setMapping({
-          order_id: detected.order_id || '',
-          product_category_name: detected.product_category_name || '',
-          customer_unique_id: detected.customer_unique_id || '',
-          order_purchase_timestamp: detected.order_purchase_timestamp || '',
-          price: detected.price || '',
-        });
+        
+        // Dynamically initialize mapping state based on domain config
+        const initialMapping = {};
+        if (selectedDomain && domains[selectedDomain]) {
+          Object.values(domains[selectedDomain].columns).forEach(col => {
+            initialMapping[col] = detected[col] || '';
+          });
+        }
+        setMapping(initialMapping);
+        
         setResult(data);
         setUploading(false);
         return;
@@ -616,20 +619,14 @@ function UploadPanel({ onUploadSuccess }) {
             <span className="text-xs text-amber-400 font-body">Auto-detection couldn't find all required columns. Please map them manually.</span>
           </div>
 
-          {[
-            { key: 'order_id', label: 'Order / Transaction ID', required: true },
-            { key: 'product_category_name', label: 'Product / Category', required: true },
-            { key: 'customer_unique_id', label: 'Customer ID', required: false },
-            { key: 'order_purchase_timestamp', label: 'Date / Timestamp', required: false },
-            { key: 'price', label: 'Price / Amount', required: false },
-          ].map(field => (
-            <div key={field.key}>
+          {Object.entries(domains[selectedDomain]?.columns || {}).map(([internalKey, displayLabel]) => (
+            <div key={internalKey}>
               <label className="text-[10px] font-data text-muted uppercase tracking-wider block mb-1">
-                {field.label} {field.required && <span className="text-terra">*</span>}
+                {displayLabel} <span className="text-terra">*</span>
               </label>
               <select
-                value={mapping[field.key] || ''}
-                onChange={(e) => setMapping(m => ({ ...m, [field.key]: e.target.value }))}
+                value={mapping[displayLabel] || ''}
+                onChange={(e) => setMapping(m => ({ ...m, [displayLabel]: e.target.value }))}
                 className="w-full bg-surface border border-border rounded-md text-sm text-ink font-body px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-terra"
               >
                 <option value="">— Select —</option>
@@ -640,7 +637,7 @@ function UploadPanel({ onUploadSuccess }) {
 
           <button
             onClick={handleMapSubmit}
-            disabled={!mapping.order_id || !mapping.product_category_name}
+            disabled={Object.values(domains[selectedDomain]?.columns || {}).some(label => !mapping[label])}
             className="btn-terra w-full py-2 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             Apply Mapping & Analyze
