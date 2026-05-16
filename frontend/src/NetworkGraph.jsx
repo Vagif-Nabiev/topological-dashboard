@@ -68,13 +68,13 @@ const getStylesheet = (theme) => {
   const edgeStyleLight = {
     'width': function (ele) {
       const w = ele.data('weight') || 1;
-      return Math.max(1, Math.log10(w + 1) * 3);
+      return Math.max(0.5, Math.log10(w + 1) * 1.8);
     },
     'line-color': function (ele) {
       const w = ele.data('weight') || 1;
-      if (w > 8) return '#334155'; 
-      if (w > 3) return '#64748B'; 
-      return '#CBD5E1';            
+      if (w > 8) return '#334155';
+      if (w > 3) return '#64748B';
+      return '#CBD5E1';
     },
     'curve-style': 'unbundled-bezier',
     'control-point-distances': 40,
@@ -85,7 +85,7 @@ const getStylesheet = (theme) => {
   };
 
   const edgeStyleDark = {
-    'width': function (ele) { return Math.max(1, ele.data('weight') * 1.5); },
+    'width': function (ele) { return Math.max(0.5, ele.data('weight') * 0.8); },
     'line-color': C.edgeBase,
     'curve-style': 'bezier', // Or unbundled-bezier, let's stick to simple bezier for dark mode classic look
     'opacity': 0.8,
@@ -167,7 +167,7 @@ const getStylesheet = (theme) => {
       style: {
         'line-style': 'dashed',
         'line-dash-pattern': [8, 4],
-        'label': function(ele) { return ele.data('co_purchase_count') + ' co-purchases'; },
+        'label': function (ele) { return ele.data('co_purchase_count') + ' co-purchases'; },
         'font-size': '8px',
         'font-family': '"IBM Plex Mono", monospace',
         'color': '#0F172A',
@@ -186,7 +186,7 @@ const getStylesheet = (theme) => {
       selector: 'edge.highlighted',
       style: {
         'line-color': C.edgeStrong,
-        'width': function (ele) { return Math.max(2, ele.data('weight') * 2); },
+        'width': function (ele) { return Math.max(1.5, ele.data('weight') * 0.4); },
         'opacity': 1,
         'line-style': 'solid', // Solid on hover
       }
@@ -223,14 +223,14 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
     if (cy._pulseInterval) {
       clearInterval(cy._pulseInterval);
     }
-    
+
     // Clear old underlays
     cy.nodes().style({ 'underlay-padding': 0, 'underlay-opacity': 0 });
 
     if (currentTheme === 'light') {
       const hubsAndComms = cy.nodes().filter(n => n.data('type') === 'hub' || n.data('type') === 'community');
       hubsAndComms.forEach(node => node.style({ 'underlay-padding': 0, 'underlay-opacity': 0.8, 'border-width': 2 }));
-      
+
       const runPulse = () => {
         hubsAndComms.forEach((node, i) => {
           setTimeout(() => {
@@ -253,15 +253,15 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
       const hubs = cy.nodes().filter(n => n.data('type') === 'hub');
       const topHubs = hubs.sort((a, b) => (parseFloat(b.data('betweenness')) || 0) - (parseFloat(a.data('betweenness')) || 0)).slice(0, 3);
       topHubs.forEach(hub => { hub._pulseBase = 2; });
-      
+
       const runPulse = () => {
         topHubs.forEach((hub, i) => {
           setTimeout(() => {
             if (!cy.container()) return;
             const base = hub._pulseBase || 2;
-            hub.animate({ style: { 'border-width': base + 6, 'border-opacity': 0.6 }}, {
+            hub.animate({ style: { 'border-width': base + 6, 'border-opacity': 0.6 } }, {
               duration: 800, easing: 'ease-out-sine', complete: () => {
-                hub.animate({ style: { 'border-width': base, 'border-opacity': 1 }}, { duration: 800, easing: 'ease-in-sine' });
+                hub.animate({ style: { 'border-width': base, 'border-opacity': 1 } }, { duration: 800, easing: 'ease-in-sine' });
               }
             });
           }, i * 200);
@@ -276,7 +276,7 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
     const url = quarter
       ? `http://localhost:8000/api/network?quarter=${quarter}`
       : 'http://localhost:8000/api/network';
-      
+
     fetch(url)
       .then(res => res.json())
       .then(data => {
@@ -285,7 +285,7 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
           ...data.edges.map(e => ({ data: e.data }))
         ];
         setElements(cytoscapeElements);
-        
+
         // If it's not the initial load, re-run layout
         const cy = cyInstanceRef.current;
         if (cy && cy._tdeBound) {
@@ -389,7 +389,7 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
     setTimeout(() => {
       cy.edges().forEach((edge, i) => {
         setTimeout(() => {
-          edge.animate({ style: { 'opacity': 0.7 }}, { duration: 600, easing: 'ease-in-sine' });
+          edge.animate({ style: { 'opacity': 0.7 } }, { duration: 600, easing: 'ease-in-sine' });
         }, i * 30);
       });
     }, totalNodeTime);
@@ -437,6 +437,21 @@ const NetworkGraph = forwardRef(({ onNodeClick, quarter, theme = 'light', dataVe
           cy={handleCy}
           layout={theme === 'light' ? lightLayoutConfig : darkLayoutConfig}
         />
+      )}
+
+      {/* Empty state */}
+      {elements.length === 0 && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center z-[5]">
+          <div className={`text-center max-w-md px-8 ${theme === 'dark' ? '' : ''}`}>
+            <svg className={`w-16 h-16 mx-auto mb-4 ${theme === 'dark' ? 'text-white/20' : 'text-slate-300'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            <h3 className={`font-editorial font-bold text-lg mb-2 ${theme === 'dark' ? 'text-white/50' : 'text-slate-400'}`}>No Network Data</h3>
+            <p className={`text-sm font-body leading-relaxed ${theme === 'dark' ? 'text-white/30' : 'text-slate-400'}`}>
+              {quarter ? `There is no relationship data available specifically for the time period ${quarter.replace('-', ' ')}. Try expanding your view to All Time or select a different period.` : 'Upload a dataset to visualize relationships. Select a domain, download a sample CSV, and upload it to see the topological network come to life.'}
+            </p>
+          </div>
+        </div>
       )}
     </div>
   );

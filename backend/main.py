@@ -13,7 +13,7 @@ ALLOWED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -578,6 +578,34 @@ async def get_categories():
     """Returns list of all category names for the Recommender dropdown."""
     categories = [node["data"]["id"] for node in app_state["network_json"]["nodes"]]
     return {"categories": sorted(categories)}
+
+@app.get("/api/segments/{cluster_id}/entities")
+async def get_segment_entities(cluster_id: int):
+    """Returns the top 10 entities (patients/customers/etc.) for a specific segment."""
+    seg_results = app_state.get("segmentation")
+    if not seg_results or "rfm_df" not in seg_results or seg_results["rfm_df"].empty:
+        return {"entities": []}
+        
+    rfm_df = seg_results["rfm_df"]
+    cluster_df = rfm_df[rfm_df['cluster'] == cluster_id]
+    
+    config = DOMAIN_CONFIGS.get(app_state.get("active_domain", "ecommerce"), DOMAIN_CONFIGS["ecommerce"])
+    dims = config["segmentation"]["dimensions"]
+    dim3 = dims[2] # third dimension is the primary sort metric (performance/severity/monetary)
+    
+    # Sort by the primary value descending
+    top_entities = cluster_df.sort_values(by=dim3, ascending=False).head(10)
+    
+    entities = []
+    for entity_id, row in top_entities.iterrows():
+        entities.append({
+            "id": str(entity_id),
+            "dim1": float(row[dims[0]]),
+            "dim2": float(row[dims[1]]),
+            "dim3": float(row[dims[2]])
+        })
+        
+    return {"entities": entities}
 
 if __name__ == "__main__":
     import uvicorn

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, X, Play, Square, SkipForward, Sun, Moon, Upload, RefreshCw, CheckCircle, AlertTriangle, Loader } from 'lucide-react'
+import { Network, Activity, Users, Star, ChevronRight, ChevronLeft, ChevronDown, X, Play, Square, SkipForward, Sun, Moon, Upload, RefreshCw, CheckCircle, AlertTriangle, Loader } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import NetworkGraph from './NetworkGraph'
 
@@ -45,28 +45,28 @@ function AnimatedCounter({ value, duration = 1 }) {
       setCount(value);
       return;
     }
-    
+
     const isFloat = value.toString().includes('.');
-    
+
     // Ensure duration is smooth
     const totalFrames = Math.round(duration * 60);
     let frame = 0;
-    
+
     const counter = setInterval(() => {
       frame++;
       const progress = frame / totalFrames;
       // easeOutExpo
       const easeProgress = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
       const currentCount = start + (end - start) * easeProgress;
-      
+
       setCount(isFloat ? currentCount : Math.round(currentCount));
-      
+
       if (frame === totalFrames) {
         clearInterval(counter);
         setCount(end); // Ensure exact final value
       }
     }, 1000 / 60);
-    
+
     return () => clearInterval(counter);
   }, [value, duration]);
 
@@ -74,7 +74,7 @@ function AnimatedCounter({ value, duration = 1 }) {
 }
 
 // --- Flow Analysis Panel ---
-function FlowPanel({ graphRef, terminology }) {
+function FlowPanel({ graphRef, terminology, isDark }) {
   const [flowData, setFlowData] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activePair, setActivePair] = useState(null);
@@ -96,7 +96,7 @@ function FlowPanel({ graphRef, terminology }) {
 
     const nodeA = cy.getElementById(item.pair[0]);
     const nodeB = cy.getElementById(item.pair[1]);
-    
+
     let elesToFit = cy.collection();
 
     if (!nodeA.empty()) {
@@ -107,7 +107,7 @@ function FlowPanel({ graphRef, terminology }) {
       nodeB.removeClass('dimmed').addClass('recommend-target');
       elesToFit = elesToFit.add(nodeB);
     }
-    
+
     if (!nodeA.empty() && !nodeB.empty()) {
       const edges = nodeA.edgesWith(nodeB);
       edges.removeClass('dimmed').addClass('recommend-edge');
@@ -130,27 +130,27 @@ function FlowPanel({ graphRef, terminology }) {
     };
   }, [graphRef]);
 
-  if (loading) return <div className="p-4 text-muted text-sm">Loading flow data...</div>;
-  if (!flowData.length) return <div className="p-4 text-muted text-sm">No flow data available.</div>;
+  if (loading) return <div className={`p-4 text-sm ${isDark ? 'text-dMuted' : 'text-muted'}`}>Loading flow data...</div>;
+  if (!flowData.length) return <div className={`p-4 text-sm ${isDark ? 'text-dMuted' : 'text-muted'}`}>No flow data available.</div>;
 
   const maxCount = flowData[0]?.co_purchase_count || 1;
 
   return (
     <div className="p-4 space-y-1">
-      <h3 className="data-label mb-3">{terminology?.flow_label || 'Top Co-Purchase Pairs'}</h3>
+      <h3 className={`data-label mb-3 ${isDark ? 'text-dMuted' : ''}`}>{terminology?.flow_label || 'Top Co-Purchase Pairs'}</h3>
       {flowData.map((item, i) => {
         const isSelected = activePair === item.pair.join('-');
         return (
-          <div 
-            key={i} 
+          <div
+            key={i}
             onClick={() => handlePairClick(item)}
-            className={`py-2 border-b border-border/50 last:border-0 cursor-pointer transition-colors hover:bg-black/5 ${isSelected ? 'bg-terra/10' : ''}`}
+            className={`py-2 border-b last:border-0 cursor-pointer transition-colors ${isDark ? 'border-dBorder/50 hover:bg-white/5' : 'border-border/50 hover:bg-black/5'} ${isSelected ? 'bg-terra/10' : ''}`}
           >
             <div className="flex justify-between items-center mb-1">
-              <span className={`text-xs font-body truncate max-w-[65%] ${isSelected ? 'text-terra font-semibold' : 'text-ink'}`}>
+              <span className={`text-xs font-body truncate max-w-[65%] ${isSelected ? 'text-terra font-semibold' : isDark ? 'text-dInk' : 'text-ink'}`}>
                 {item.pair[0].replace(/_/g, ' ')} → {item.pair[1].replace(/_/g, ' ')}
               </span>
-              <span className="text-xs font-data text-muted">{item.co_purchase_count}</span>
+              <span className={`text-xs font-data ${isDark ? 'text-dMuted' : 'text-muted'}`}>{item.co_purchase_count}</span>
             </div>
             <div className="flow-bar">
               <div
@@ -166,7 +166,7 @@ function FlowPanel({ graphRef, terminology }) {
 }
 
 // --- Recommender Panel ---
-function RecommenderPanel({ graphRef, terminology }) {
+function RecommenderPanel({ graphRef, terminology, isDark }) {
   const [categories, setCategories] = useState([]);
   const [selected, setSelected] = useState('');
   const [results, setResults] = useState([]);
@@ -243,41 +243,46 @@ function RecommenderPanel({ graphRef, terminology }) {
   return (
     <div className="p-4 space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="data-label">{terminology?.recommend_label || 'Market Basket Recommender'}</h3>
+        <h3 className={`data-label ${isDark ? 'text-dMuted' : ''}`}>{terminology?.recommend_label || 'Cross-Sell Recommender'}</h3>
         {results.length > 0 && (
           <button onClick={handleClear} className="text-xs text-terra hover:text-terra/80 font-semibold transition-colors">
             Clear
           </button>
         )}
       </div>
-      
+
+      {/* Description */}
+      <p className={`text-[11px] leading-relaxed font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>
+        Select a {terminology?.node_label?.toLowerCase() || 'category'} below to discover which other {terminology?.node_label?.toLowerCase() || 'categories'} are most frequently associated with it. Results are ranked by co-occurrence strength.
+      </p>
+
       <div className="space-y-2">
         <select
           value={selected}
           onChange={e => setSelected(e.target.value)}
-          className="w-full bg-surface border border-border rounded-md text-sm text-ink font-body px-2 py-2 focus:outline-none focus:ring-1 focus:ring-terra"
+          className={`w-full border rounded-md text-sm font-body px-2 py-2 focus:outline-none focus:ring-1 focus:ring-terra ${isDark ? 'bg-dSurface border-dBorder text-dInk' : 'bg-surface border-border text-ink'}`}
         >
           <option value="">Select a {terminology?.node_label?.toLowerCase() || 'category'}</option>
           {categories.map(c => (
             <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
           ))}
         </select>
-        <button onClick={handleSearch} className="btn-terra w-full py-2">Find Recommendations</button>
+        <button onClick={handleSearch} disabled={!selected} className="btn-terra w-full py-2 disabled:opacity-40 disabled:cursor-not-allowed">Find Recommendations</button>
       </div>
 
-      {loading && <div className="text-muted text-sm">Searching...</div>}
+      {loading && <div className={`text-sm ${isDark ? 'text-dMuted' : 'text-muted'}`}>Searching...</div>}
 
       {results.length > 0 && (
         <div className="space-y-1 mt-2">
-          <h4 className="data-label mb-2">Top 5 Recommendations</h4>
+          <h4 className={`data-label mb-2 ${isDark ? 'text-dMuted' : ''}`}>Top 5 Recommendations</h4>
           {results.map((r, i) => (
-            <div key={i} className="py-2 border-b border-border/50 last:border-0">
+            <div key={i} className={`py-2 border-b last:border-0 ${isDark ? 'border-dBorder/50' : 'border-border/50'}`}>
               <div className="flex justify-between items-center mb-1">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-data text-terra font-bold w-4">#{i + 1}</span>
-                  <span className="text-xs font-body text-ink">{r.label?.replace(/_/g, ' ') || r.id?.replace(/_/g, ' ')}</span>
+                  <span className={`text-xs font-body ${isDark ? 'text-dInk' : 'text-ink'}`}>{r.label?.replace(/_/g, ' ') || r.id?.replace(/_/g, ' ')}</span>
                 </div>
-                <span className="text-xs font-data text-muted">{r.co_purchase_count}</span>
+                <span className={`text-xs font-data ${isDark ? 'text-dMuted' : 'text-muted'}`}>{r.co_purchase_count}</span>
               </div>
               <div className="flow-bar ml-6">
                 <div className="flow-bar-fill" style={{ width: `${(r.co_purchase_count / maxRec) * 100}%` }} />
@@ -291,9 +296,11 @@ function RecommenderPanel({ graphRef, terminology }) {
 }
 
 // --- Customer Segments Panel ---
-function SegmentsPanel({ segmentsData, terminology }) {
+function SegmentsPanel({ segmentsData, terminology, isDark }) {
   const [segments, setSegments] = useState([]);
   const [totalCustomers, setTotalCustomers] = useState(0);
+  const [expandedSegment, setExpandedSegment] = useState(null);
+  const [segmentEntities, setSegmentEntities] = useState({});
 
   useEffect(() => {
     if (segmentsData) {
@@ -302,19 +309,38 @@ function SegmentsPanel({ segmentsData, terminology }) {
     }
   }, [segmentsData]);
 
-  if (!segmentsData) return <div className="p-4 text-muted text-sm">Loading segments...</div>;
-  if (!segments.length) return <div className="p-4 text-muted text-sm">No segment data available.</div>;
+  const toggleSegment = (clusterId) => {
+    if (expandedSegment === clusterId) {
+      setExpandedSegment(null);
+      return;
+    }
+    setExpandedSegment(clusterId);
+    if (!segmentEntities[clusterId]) {
+      fetch(`http://localhost:8000/api/segments/${clusterId}/entities`)
+        .then(res => res.json())
+        .then(data => {
+          setSegmentEntities(prev => ({ ...prev, [clusterId]: data.entities || [] }));
+        })
+        .catch(err => console.error("Error fetching entities:", err));
+    }
+  };
+
+  if (!segmentsData) return <div className={`p-4 text-sm ${isDark ? 'text-dMuted' : 'text-muted'}`}>Loading segments...</div>;
+  if (!segments.length) return <div className={`p-4 text-sm ${isDark ? 'text-dMuted' : 'text-muted'}`}>No segment data available.</div>;
 
   // SVG donut chart calculations
   const radius = 54;
   const circumference = 2 * Math.PI * radius;
   let cumulativeOffset = 0;
 
+  // Get correct entity term
+  const entityLabel = terminology?.entity_label || (terminology?.node_label === 'Diagnosis' ? 'Patient' : (terminology?.node_label === 'Course' ? 'Student' : 'Customer'));
+
   return (
     <div className="p-4 space-y-4">
-      <h3 className="data-label">{terminology?.node_label || 'Customer'} Segments</h3>
-      <p className="text-[11px] text-muted font-body">
-        Segmentation Analysis across {totalCustomers.toLocaleString()} {terminology?.node_label?.toLowerCase() || 'customers'}
+      <h3 className={`data-label ${isDark ? 'text-dMuted' : ''}`}>{terminology?.node_label || 'Customer'} Segments</h3>
+      <p className={`text-[11px] font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>
+        Click an overview segment below to drill down and see the top 10 {entityLabel.toLowerCase()}s driving these metrics.
       </p>
 
       {/* Donut Chart */}
@@ -342,8 +368,8 @@ function SegmentsPanel({ segmentsData, terminology }) {
             })}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="font-data text-lg font-bold text-ink">{segments.length}</span>
-            <span className="text-[9px] text-muted font-data uppercase">Clusters</span>
+            <span className={`font-data text-lg font-bold ${isDark ? 'text-dInk' : 'text-ink'}`}>{segments.length}</span>
+            <span className={`text-[9px] font-data uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}>Clusters</span>
           </div>
         </div>
       </div>
@@ -351,31 +377,60 @@ function SegmentsPanel({ segmentsData, terminology }) {
       {/* Segment Cards */}
       <div className="space-y-2">
         {segments.map((seg, i) => (
-          <div key={i} className="card p-3">
+          <div
+            key={i}
+            onClick={() => toggleSegment(seg.cluster_id)}
+            className={`p-3 rounded-md border cursor-pointer select-none transition-colors ${isDark ? 'bg-dSurface border-dBorder hover:bg-dRaised' : 'bg-surface border-border hover:bg-raised'}`}
+          >
             <div className="flex items-center gap-2 mb-2">
               <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
-              <span className="text-sm font-body font-semibold text-ink flex-1">{seg.name}</span>
-              <span className="text-xs font-data text-muted">{seg.percentage}%</span>
+              <span className={`text-sm font-body font-semibold flex-1 ${isDark ? 'text-dInk' : 'text-ink'}`}>{seg.name}</span>
+              <span className={`text-xs font-data flex items-center gap-1.5 ${isDark ? 'text-dMuted' : 'text-muted'}`}>
+                {seg.percentage}%
+                <ChevronDown size={14} className={`transform transition-transform ${expandedSegment === seg.cluster_id ? 'rotate-180' : ''}`} />
+              </span>
             </div>
-            <div className="text-[11px] text-muted font-body mb-2">{seg.description}</div>
+            <div className={`text-[11px] font-body mb-2 ${isDark ? 'text-dMuted' : 'text-muted'}`}>{seg.description}</div>
             <div className="grid grid-cols-3 gap-1 text-center">
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">{terminology?.node_label || 'Customers'}</div>
-                <div className="font-data text-xs font-semibold text-ink">{seg.customer_count.toLocaleString()}</div>
+                <div className={`text-[9px] font-data uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}>{entityLabel}s</div>
+                <div className={`font-data text-xs font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>{seg.customer_count.toLocaleString()}</div>
               </div>
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">{seg.dim3_label || 'Value'}</div>
-                <div className="font-data text-xs font-semibold text-ink">
+                <div className={`text-[9px] font-data uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}>{seg.dim3_label || 'Value'}</div>
+                <div className={`font-data text-xs font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>
                   {seg.dim3_val !== undefined ? seg.dim3_val : (seg.avg_monetary ? seg.avg_monetary : '—')}
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-muted font-data uppercase">{seg.dim1_label || 'Recency'}</div>
-                <div className="font-data text-xs font-semibold text-ink">
+                <div className={`text-[9px] font-data uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}>{seg.dim1_label || 'Recency'}</div>
+                <div className={`font-data text-xs font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>
                   {seg.dim1_val !== undefined ? `${seg.dim1_val}d` : (seg.avg_recency ? `${seg.avg_recency}d` : '—')}
                 </div>
               </div>
             </div>
+
+            {/* Expanded Accordion Area */}
+            {expandedSegment === seg.cluster_id && (
+              <div className={`mt-3 pt-3 border-t ${isDark ? 'border-dBorder/50' : 'border-border/50'}`}>
+                <div className={`text-[10px] font-data uppercase mb-2 ${isDark ? 'text-dMuted' : 'text-muted'}`}>Top 10 {entityLabel}s (By {seg.dim3_label || 'Value'})</div>
+                {segmentEntities[seg.cluster_id] ? (
+                  <div className="space-y-1.5">
+                    {segmentEntities[seg.cluster_id].map((entity, idx) => (
+                      <div key={idx} className="flex items-center justify-between">
+                        <span className={`text-[11px] font-body truncate ${isDark ? 'text-dInk' : 'text-ink'}`}>{entity.id}</span>
+                        <span className={`font-data text-[10px] font-bold ${isDark ? 'text-dMuted' : 'text-muted'}`}>{entity.dim3}</span>
+                      </div>
+                    ))}
+                    {segmentEntities[seg.cluster_id].length === 0 && (
+                      <div className="text-[10px] italic">No details available</div>
+                    )}
+                  </div>
+                ) : (
+                  <div className={`text-[10px] animate-pulse ${isDark ? 'text-dMuted' : 'text-muted'}`}>Loading {entityLabel.toLowerCase()}s...</div>
+                )}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -384,14 +439,14 @@ function SegmentsPanel({ segmentsData, terminology }) {
 }
 
 // --- Upload Panel ---
-function UploadPanel({ onUploadSuccess }) {
+function UploadPanel({ onUploadSuccess, isDark }) {
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState(null); // {status, message, ...}
   const [error, setError] = useState(null);
   const [mapping, setMapping] = useState({});
   const [availableCols, setAvailableCols] = useState([]);
-  
+
   // Phase 3: Domain Selection State
   const [domains, setDomains] = useState({});
   const [selectedDomain, setSelectedDomain] = useState('');
@@ -404,8 +459,12 @@ function UploadPanel({ onUploadSuccess }) {
       .then(res => res.json())
       .then(data => {
         setDomains(data.domains || {});
+        // Auto-select a domain to prevent the panel from looking empty
+        if (data.domains && !selectedDomain) {
+          setSelectedDomain(Object.keys(data.domains)[0]);
+        }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const handleFile = async (file) => {
@@ -433,7 +492,7 @@ function UploadPanel({ onUploadSuccess }) {
       if (data.status === 'mapping_required') {
         setAvailableCols(data.available_columns || []);
         const detected = data.detected_mapping || {};
-        
+
         // Dynamically initialize mapping state based on domain config
         const initialMapping = {};
         if (selectedDomain && domains[selectedDomain]) {
@@ -442,7 +501,7 @@ function UploadPanel({ onUploadSuccess }) {
           });
         }
         setMapping(initialMapping);
-        
+
         setResult(data);
         setUploading(false);
         return;
@@ -508,19 +567,19 @@ function UploadPanel({ onUploadSuccess }) {
 
   return (
     <div className="p-4 space-y-6">
-      
+
       {/* 1. Domain Selection */}
       <div>
-        <h3 className="data-label mb-3">1. Select Domain</h3>
+        <h3 className={`data-label mb-3 ${isDark ? 'text-dMuted' : ''}`}>1. Select Domain</h3>
         <div className="grid grid-cols-1 gap-2">
           {Object.entries(domains).map(([key, config]) => (
             <button
               key={key}
               onClick={() => setSelectedDomain(key)}
-              className={`p-3 rounded-md border text-left transition-all ${selectedDomain === key ? 'border-terra bg-terra/5 ring-1 ring-terra' : 'border-border bg-surface hover:border-terra/50'}`}
+              className={`p-3 rounded-md border text-left transition-all ${selectedDomain === key ? 'border-terra bg-terra/5 ring-1 ring-terra' : isDark ? 'border-dBorder bg-dSurface hover:border-terra/50' : 'border-border bg-surface hover:border-terra/50'}`}
             >
-              <div className="font-body text-sm font-semibold text-ink mb-1">{config.label}</div>
-              <div className="text-xs text-muted font-body">{config.description}</div>
+              <div className={`font-body text-sm font-semibold mb-1 ${isDark ? 'text-dInk' : 'text-ink'}`}>{config.label}</div>
+              <div className={`text-xs font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>{config.description}</div>
             </button>
           ))}
         </div>
@@ -528,48 +587,125 @@ function UploadPanel({ onUploadSuccess }) {
 
       {selectedDomain && domains[selectedDomain] && (
         <div className="space-y-6 animate-in fade-in slide-in-from-top-2 duration-300">
-          
+
           {/* 2. Schema Preview */}
           <div>
-            <h3 className="data-label mb-2">2. Schema Requirements</h3>
-            <p className="text-[11px] text-muted font-body mb-3">Your CSV must contain these exact column headers:</p>
-            
-            <div className="overflow-x-auto bg-surface border border-border rounded-md mb-3">
+            <h3 className={`data-label mb-2 ${isDark ? 'text-dMuted' : ''}`}>2. Schema Requirements</h3>
+            <p className={`text-[11px] font-body mb-3 ${isDark ? 'text-dMuted' : 'text-muted'}`}>Your CSV must contain these exact column headers:</p>
+
+            <div className={`overflow-x-auto rounded-md mb-3 border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
               <table className="w-full text-left border-collapse text-[10px] font-data">
                 <thead>
-                  <tr className="bg-black/5 border-b border-border text-muted">
-                    {Object.values(domains[selectedDomain].columns).map(c => <th key={c} className="p-2 font-semibold whitespace-nowrap border-r border-border last:border-0">{c}</th>)}
+                  <tr className={`border-b ${isDark ? 'bg-white/5 border-dBorder text-dMuted' : 'bg-black/5 border-border text-muted'}`}>
+                    {Object.values(domains[selectedDomain].columns).map(c => <th key={c} className={`p-2 font-semibold whitespace-nowrap border-r last:border-0 ${isDark ? 'border-dBorder' : 'border-border'}`}>{c}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {domains[selectedDomain].example_rows?.map((row, i) => (
-                    <tr key={i} className="border-b border-border/50 last:border-0 text-ink">
-                      {Object.values(domains[selectedDomain].columns).map(c => <td key={c} className="p-2 whitespace-nowrap border-r border-border last:border-0">{row[c]}</td>)}
+                    <tr key={i} className={`border-b last:border-0 ${isDark ? 'border-dBorder/50 text-dInk' : 'border-border/50 text-ink'}`}>
+                      {Object.values(domains[selectedDomain].columns).map(c => <td key={c} className={`p-2 whitespace-nowrap border-r last:border-0 ${isDark ? 'border-dBorder' : 'border-border'}`}>{row[c]}</td>)}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            
+
             <button
               onClick={() => {
-                const cols = Object.values(domains[selectedDomain].columns).join(',');
-                const blob = new Blob([cols + '\n'], { type: 'text/csv' });
+                const colNames = Object.values(domains[selectedDomain].columns);
+                const rows = [];
+
+                // --- E-Commerce dummy data ---
+                if (selectedDomain === 'ecommerce') {
+                  const categories = ['electronics', 'clothing', 'home_garden', 'books', 'sports', 'beauty', 'toys', 'food_drink', 'automotive', 'office_supplies', 'health', 'jewelry', 'pet_supplies', 'music'];
+                  const customers = Array.from({ length: 80 }, (_, i) => `CUST_${String(i + 1).padStart(4, '0')}`);
+                  let orderId = 1;
+                  for (let i = 0; i < 150; i++) {
+                    const oid = `ORD_${String(orderId++).padStart(5, '0')}`;
+                    const cust = customers[Math.floor(Math.random() * customers.length)];
+                    const numItems = 1 + Math.floor(Math.random() * 4);
+                    const month = 1 + Math.floor(Math.random() * 12);
+                    const day = 1 + Math.floor(Math.random() * 28);
+                    const date = `2024-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const used = new Set();
+                    for (let j = 0; j < numItems; j++) {
+                      let cat;
+                      do { cat = categories[Math.floor(Math.random() * categories.length)]; } while (used.has(cat));
+                      used.add(cat);
+                      const price = (10 + Math.random() * 490).toFixed(2);
+                      rows.push([oid, cust, cat, date, price]);
+                    }
+                  }
+                }
+
+                // --- Healthcare dummy data ---
+                if (selectedDomain === 'healthcare') {
+                  const diagnoses = ['hypertension', 'diabetes_type2', 'hyperlipidemia', 'obesity', 'osteoarthritis', 'depression', 'anxiety', 'asthma', 'copd', 'gerd', 'chronic_kidney_disease', 'anemia', 'migraine'];
+                  const patients = Array.from({ length: 100 }, (_, i) => `PAT_${String(i + 1).padStart(4, '0')}`);
+                  let visitId = 1;
+                  for (let i = 0; i < 200; i++) {
+                    const vid = `V_${String(visitId++).padStart(5, '0')}`;
+                    const pat = patients[Math.floor(Math.random() * patients.length)];
+                    const numDiag = 1 + Math.floor(Math.random() * 3);
+                    const month = 1 + Math.floor(Math.random() * 12);
+                    const day = 1 + Math.floor(Math.random() * 28);
+                    const date = `2024-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const usedD = new Set();
+                    for (let j = 0; j < numDiag; j++) {
+                      let diag;
+                      do { diag = diagnoses[Math.floor(Math.random() * diagnoses.length)]; } while (usedD.has(diag));
+                      usedD.add(diag);
+                      const severity = 1 + Math.floor(Math.random() * 10);
+                      rows.push([vid, pat, diag, date, severity]);
+                    }
+                  }
+                }
+
+                // --- Education dummy data ---
+                if (selectedDomain === 'education') {
+                  const courses = ['intro_cs', 'data_structures', 'algorithms', 'databases', 'machine_learning', 'web_dev', 'calc_1', 'calc_2', 'linear_algebra', 'discrete_math', 'physics_1', 'statistics', 'ai_fundamentals'];
+                  const semesters = ['2023_FALL', '2024_SPRING', '2024_FALL'];
+                  const students = Array.from({ length: 120 }, (_, i) => `STU_${String(i + 1).padStart(4, '0')}`);
+                  for (const stu of students) {
+                    for (const sem of semesters) {
+                      if (Math.random() < 0.2) continue;
+                      const numCourses = 2 + Math.floor(Math.random() * 4);
+                      const usedC = new Set();
+                      const semDate = sem === '2023_FALL' ? '2023-09' : sem === '2024_SPRING' ? '2024-01' : '2024-09';
+                      const day = 1 + Math.floor(Math.random() * 15);
+                      const date = `${semDate}-${String(day).padStart(2, '0')}`;
+                      for (let j = 0; j < numCourses; j++) {
+                        let course;
+                        do { course = courses[Math.floor(Math.random() * courses.length)]; } while (usedC.has(course));
+                        usedC.add(course);
+                        const grade = Math.max(40, Math.min(100, Math.round(70 + (Math.random() - 0.5) * 40)));
+                        rows.push([sem, stu, course, date, grade]);
+                      }
+                    }
+                  }
+                }
+
+                const csvContent = colNames.join(',') + '\n' + rows.map(r => r.join(',')).join('\n');
+                const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = `${selectedDomain}_template.csv`;
+                a.download = `${selectedDomain}_sample_data.csv`;
+                a.style.display = 'none';
+                document.body.appendChild(a);
                 a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
               }}
               className="text-xs text-terra font-semibold hover:underline flex items-center gap-1"
             >
-              <Upload size={12} className="rotate-180" /> Download Template CSV
+              <Upload size={12} className="rotate-180" /> Download Sample CSV with Data
             </button>
           </div>
 
           {/* 3. Upload File */}
           <div>
-            <h3 className="data-label mb-3">3. Upload File</h3>
+            <h3 className={`data-label mb-3 ${isDark ? 'text-dMuted' : ''}`}>3. Upload File</h3>
             <div
               className={`upload-zone ${dragOver ? 'drag-over' : ''} ${uploading ? 'processing' : ''}`}
               onDrop={onDrop}
@@ -583,7 +719,7 @@ function UploadPanel({ onUploadSuccess }) {
               ) : (
                 <Upload size={28} className="text-muted" />
               )}
-              <span className="text-xs font-body text-muted text-center mt-2 block">
+              <span className={`text-xs font-body text-center mt-2 block ${isDark ? 'text-dMuted' : 'text-muted'}`}>
                 {uploading ? 'Processing...' : 'Drag & drop or click to upload'}
               </span>
               <div className="flex gap-1.5 flex-wrap justify-center mt-2">
@@ -616,18 +752,18 @@ function UploadPanel({ onUploadSuccess }) {
         <div className="space-y-3">
           <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
             <AlertTriangle size={14} className="text-amber-400 mt-0.5 shrink-0" />
-            <span className="text-xs text-amber-400 font-body">Auto-detection couldn't find all required columns. Please map them manually.</span>
+            <span className={`text-xs font-body font-medium`} style={{ color: isDark ? '#FDE047' : '#D97706' }}>Auto-detection couldn't find all required columns. Please map them manually.</span>
           </div>
 
           {Object.entries(domains[selectedDomain]?.columns || {}).map(([internalKey, displayLabel]) => (
             <div key={internalKey}>
-              <label className="text-[10px] font-data text-muted uppercase tracking-wider block mb-1">
+              <label className={`text-[10px] font-data uppercase tracking-wider block mb-1 ${isDark ? 'text-dMuted' : 'text-muted'}`}>
                 {displayLabel} <span className="text-terra">*</span>
               </label>
               <select
                 value={mapping[displayLabel] || ''}
                 onChange={(e) => setMapping(m => ({ ...m, [displayLabel]: e.target.value }))}
-                className="w-full bg-surface border border-border rounded-md text-sm text-ink font-body px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-terra"
+                className={`w-full border rounded-md text-sm font-body px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-terra ${isDark ? 'bg-dSurface border-dBorder text-dInk' : 'bg-surface border-border text-ink'}`}
               >
                 <option value="">— Select —</option>
                 {availableCols.map(c => <option key={c} value={c}>{c}</option>)}
@@ -677,7 +813,7 @@ function UploadPanel({ onUploadSuccess }) {
 }
 
 // --- Node Inspector Panel (slides from right) ---
-function InspectorPanel({ node, segments, terminology, onClose }) {
+function InspectorPanel({ node, segments, terminology, onClose, isDark }) {
   if (!node) return null;
 
   // Cytoscape.js serializes arrays/objects in data() to strings.
@@ -707,12 +843,12 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 320, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-      className="w-[320px] bg-shell border-l border-border flex flex-col z-20 shadow-xl absolute right-0 top-0 bottom-0"
+      className={`w-[320px] border-l flex flex-col z-20 shadow-xl absolute right-0 top-0 bottom-0 ${isDark ? 'bg-dShell border-dBorder' : 'bg-shell border-border'}`}
     >
       {/* Header */}
-      <div className="p-4 border-b border-border flex items-center justify-between">
-        <h2 className="data-label">Node Inspector</h2>
-        <button onClick={onClose} className="p-1 hover:bg-raised rounded text-muted transition-colors">
+      <div className={`p-4 border-b flex items-center justify-between ${isDark ? 'border-dBorder' : 'border-border'}`}>
+        <h2 className={`data-label ${isDark ? 'text-dMuted' : ''}`}>Node Inspector</h2>
+        <button onClick={onClose} className={`p-1 rounded transition-colors ${isDark ? 'hover:bg-dRaised text-dMuted' : 'hover:bg-raised text-muted'}`}>
           <X size={16} />
         </button>
       </div>
@@ -723,28 +859,28 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
           <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider mb-2 uppercase ${badge[node.type] || badge.transactional}`}>
             {node.type || 'unknown'} Node
           </span>
-          <h1 className="headline text-2xl leading-tight">{node.label || node.id}</h1>
+          <h1 className={`headline text-2xl leading-tight ${isDark ? 'text-dInk' : ''}`}>{node.label || node.id}</h1>
         </div>
 
         {/* Metrics Grid */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="card p-3">
-            <div className="data-label mb-1">Degree</div>
-            <div className="data-value text-xl">{node.degree ?? '—'}</div>
+          <div className={`p-3 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <div className={`data-label mb-1 ${isDark ? 'text-dMuted' : ''}`}>Degree</div>
+            <div className={`data-value text-xl ${isDark ? 'text-dInk' : ''}`}>{node.degree ?? '—'}</div>
           </div>
-          <div className="card p-3">
-            <div className="data-label mb-1">Betweenness</div>
-            <div className="data-value text-xl">{node.betweenness ?? '—'}</div>
+          <div className={`p-3 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <div className={`data-label mb-1 ${isDark ? 'text-dMuted' : ''}`}>Betweenness</div>
+            <div className={`data-value text-xl ${isDark ? 'text-dInk' : ''}`}>{node.betweenness ?? '—'}</div>
           </div>
-          <div className="card p-3">
-            <div className="data-label mb-1">Frequency</div>
-            <div className="data-value text-xl">{typeof node.purchase_count === 'number' ? node.purchase_count.toLocaleString() : '—'}</div>
+          <div className={`p-3 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <div className={`data-label mb-1 ${isDark ? 'text-dMuted' : ''}`}>Frequency</div>
+            <div className={`data-value text-xl ${isDark ? 'text-dInk' : ''}`}>{typeof node.purchase_count === 'number' ? node.purchase_count.toLocaleString() : '—'}</div>
           </div>
-          <div className="card p-3">
-            <div className="data-label mb-1">{terminology?.value_label || 'Value'}</div>
-            <div className="data-value text-xl">
-              {node.avg_order_value != null 
-                ? (typeof node.avg_order_value === 'number' ? node.avg_order_value.toFixed(2) : node.avg_order_value) 
+          <div className={`p-3 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <div className={`data-label mb-1 ${isDark ? 'text-dMuted' : ''}`}>{terminology?.value_label || 'Value'}</div>
+            <div className={`data-value text-xl ${isDark ? 'text-dInk' : ''}`}>
+              {node.avg_order_value != null
+                ? (typeof node.avg_order_value === 'number' ? node.avg_order_value.toFixed(2) : node.avg_order_value)
                 : '—'}
             </div>
           </div>
@@ -752,15 +888,15 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
 
         {/* Top Neighbors */}
         {neighbors.length > 0 && (
-          <div className="card p-4">
-            <h3 className="data-label mb-3">Top Neighbors</h3>
+          <div className={`p-4 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <h3 className={`data-label mb-3 ${isDark ? 'text-dMuted' : ''}`}>Top Neighbors</h3>
             <div className="space-y-2">
               {neighbors.map((n, i) => (
                 <div key={i} className="flex justify-between items-center text-sm">
-                  <span className="font-body text-ink truncate max-w-[60%]">
+                  <span className={`font-body truncate max-w-[60%] ${isDark ? 'text-dInk' : 'text-ink'}`}>
                     {String(n.label || n.id || '').replace(/_/g, ' ')}
                   </span>
-                  <span className="font-data text-muted text-xs">{n.co_purchase_count} {terminology?.co_occurrence_label?.toLowerCase() || 'co-occurrences'}</span>
+                  <span className={`font-data text-xs ${isDark ? 'text-dMuted' : 'text-muted'}`}>{n.co_purchase_count} {terminology?.co_occurrence_label?.toLowerCase() || 'co-occurrences'}</span>
                 </div>
               ))}
             </div>
@@ -768,17 +904,17 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
         )}
 
         {/* Community */}
-        <div className="card p-3">
-          <div className="data-label mb-1">Community Cluster</div>
-          <div className="data-value text-lg">
+        <div className={`p-3 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+          <div className={`data-label mb-1 ${isDark ? 'text-dMuted' : ''}`}>Community Cluster</div>
+          <div className={`data-value text-lg ${isDark ? 'text-dInk' : ''}`}>
             {node.community != null && node.community >= 0 ? `Cluster ${node.community}` : 'Unclustered'}
           </div>
         </div>
 
         {/* Customer Mix (Real Data) */}
         {segments && node.segment_distribution && Object.keys(node.segment_distribution).length > 0 && (
-          <div className="card p-4">
-            <h3 className="data-label mb-3">Customer Mix</h3>
+          <div className={`p-4 rounded-md border ${isDark ? 'bg-dSurface border-dBorder' : 'bg-surface border-border'}`}>
+            <h3 className={`data-label mb-3 ${isDark ? 'text-dMuted' : ''}`}>Customer Mix</h3>
             <div className="flex w-full h-2 rounded-full overflow-hidden mb-3">
               {(() => {
                 let segmentDist = node.segment_distribution;
@@ -786,30 +922,30 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
                 if (typeof segmentDist === 'string') {
                   try {
                     segmentDist = JSON.parse(segmentDist.replace(/'/g, '"'));
-                  } catch(e) { segmentDist = {}; }
+                  } catch (e) { segmentDist = {}; }
                 }
 
                 const total = Object.values(segmentDist).reduce((a, b) => a + Number(b), 0);
                 if (total === 0) return null;
-                
+
                 return segments.map((seg) => {
                   const count = Number(segmentDist[seg.cluster_id]) || 0;
                   const pct = (count / total) * 100;
                   if (pct === 0) return null;
                   return (
-                    <div 
+                    <div
                       key={seg.cluster_id}
-                      style={{ width: `${pct}%`, backgroundColor: seg.color }} 
-                      title={`${seg.name}: ${pct.toFixed(1)}%`} 
+                      style={{ width: `${pct}%`, backgroundColor: seg.color }}
+                      title={`${seg.name}: ${pct.toFixed(1)}%`}
                     />
                   );
                 });
               })()}
             </div>
-            <div className="flex justify-between text-[9px] font-data text-muted uppercase tracking-wider">
+            <div className={`flex justify-between text-[9px] font-data uppercase tracking-wider ${isDark ? 'text-dMuted' : 'text-muted'}`}>
               {segments.map((seg) => (
                 <div key={seg.cluster_id} className="flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: seg.color }}></span> 
+                  <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: seg.color }}></span>
                   {seg.name.split(' ')[0]}
                 </div>
               ))}
@@ -822,7 +958,7 @@ function InspectorPanel({ node, segments, terminology, onClose }) {
 }
 
 // --- Timeline Slider Component ---
-function TimelineSlider({ activeQuarter, onQuarterChange }) {
+function TimelineSlider({ activeQuarter, onQuarterChange, isDark }) {
   const [quarters, setQuarters] = useState([]);
   const [playing, setPlaying] = useState(false);
   const playTimerRef = useRef(null);
@@ -845,7 +981,7 @@ function TimelineSlider({ activeQuarter, onQuarterChange }) {
     } else {
       if (quarters.length === 0) return;
       setPlaying(true);
-      
+
       // Start from beginning if at the end or "All Time"
       let currentIdx = quarters.indexOf(activeQuarter);
       if (currentIdx === -1 || currentIdx === quarters.length - 1) {
@@ -875,8 +1011,9 @@ function TimelineSlider({ activeQuarter, onQuarterChange }) {
   if (quarters.length === 0) return null;
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 bg-shell/90 backdrop-blur-md border border-border shadow-xl rounded-full px-6 py-3 flex items-center gap-4 z-10 w-max max-w-[90%]">
-      <button 
+    <div className={`absolute bottom-6 left-1/2 -translate-x-1/2 backdrop-blur-md border shadow-xl rounded-full px-6 py-3 flex items-center gap-4 z-10 w-max max-w-[90%] ${isDark ? 'bg-dShell/90 border-dBorder' : 'bg-shell/90 border-border'}`}>
+      <span className={`text-[10px] font-data uppercase tracking-wider hidden md:block ${isDark ? 'text-dMuted' : 'text-muted'}`}>Timeline</span>
+      <button
         onClick={handlePlayPause}
         className="flex items-center justify-center w-8 h-8 rounded-full bg-terra text-white hover:bg-terra/90 transition-colors shrink-0"
       >
@@ -885,12 +1022,12 @@ function TimelineSlider({ activeQuarter, onQuarterChange }) {
 
       <button
         onClick={() => onQuarterChange(null)}
-        className={`text-[10px] font-bold tracking-wider uppercase px-3 py-1.5 rounded-full transition-colors ${!activeQuarter ? 'bg-ink text-white' : 'text-muted hover:bg-black/5'}`}
+        className={`text-[10px] font-bold tracking-wider uppercase px-3 py-1.5 rounded-full transition-colors ${!activeQuarter ? (isDark ? 'bg-dInk text-dShell' : 'bg-ink text-white') : isDark ? 'text-dMuted hover:bg-white/5' : 'text-muted hover:bg-black/5'}`}
       >
         All Time
       </button>
 
-      <div className="w-px h-6 bg-border mx-1 hidden sm:block"></div>
+      <div className={`w-px h-6 mx-1 hidden sm:block ${isDark ? 'bg-dBorder' : 'bg-border'}`}></div>
 
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth">
         {quarters.map((q) => (
@@ -903,7 +1040,7 @@ function TimelineSlider({ activeQuarter, onQuarterChange }) {
               }
               onQuarterChange(q);
             }}
-            className={`text-xs font-data px-3 py-1.5 rounded-full whitespace-nowrap transition-all ${activeQuarter === q ? 'bg-terra text-white shadow-md' : 'text-ink hover:bg-black/5'}`}
+            className={`text-xs font-data px-3 py-1.5 rounded-full whitespace-nowrap transition-all ${activeQuarter === q ? 'bg-terra text-white shadow-md' : isDark ? 'text-dInk hover:bg-white/5' : 'text-ink hover:bg-black/5'}`}
           >
             {q.replace('-', ' ')}
           </button>
@@ -961,7 +1098,7 @@ function generateTourStory(nodeData) {
 }
 
 // --- Tour Overlay Panel ---
-function TourOverlay({ node, step, total, onNext, onStop }) {
+function TourOverlay({ node, step, total, onNext, onStop, isDark }) {
   if (!node) return null;
 
   const label = (node.label || node.id || '').replace(/_/g, ' ');
@@ -977,20 +1114,20 @@ function TourOverlay({ node, step, total, onNext, onStop }) {
       animate={{ x: 0, opacity: 1 }}
       exit={{ x: 340, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-      className="w-[340px] bg-shell border-l border-border flex flex-col z-30 shadow-2xl absolute right-0 top-0 bottom-0"
+      className={`w-[340px] border-l flex flex-col z-30 shadow-2xl absolute right-0 top-0 bottom-0 ${isDark ? 'bg-dShell border-dBorder' : 'bg-shell border-border'}`}
     >
       {/* Tour header */}
-      <div className="p-4 border-b border-border">
+      <div className={`p-4 border-b ${isDark ? 'border-dBorder' : 'border-border'}`}>
         <div className="flex items-center justify-between mb-2">
           <span className="text-[10px] font-data text-terra font-bold uppercase tracking-wider">Discovery Tour</span>
-          <span className="text-[10px] font-data text-muted">{step + 1} / {total}</span>
+          <span className={`text-[10px] font-data ${isDark ? 'text-dMuted' : 'text-muted'}`}>{step + 1} / {total}</span>
         </div>
         {/* Progress dots */}
         <div className="flex gap-1.5">
           {Array.from({ length: total }).map((_, i) => (
             <div
               key={i}
-              className={`h-1 rounded-full transition-all duration-300 ${i === step ? 'bg-terra flex-[2]' : i < step ? 'bg-terra/40 flex-1' : 'bg-border flex-1'
+              className={`h-1 rounded-full transition-all duration-300 ${i === step ? 'bg-terra flex-[2]' : i < step ? 'bg-terra/40 flex-1' : isDark ? 'bg-dBorder flex-1' : 'bg-border flex-1'
                 }`}
             />
           ))}
@@ -1003,25 +1140,25 @@ function TourOverlay({ node, step, total, onNext, onStop }) {
           <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider mb-3 uppercase bg-blue-500/15 text-blue-400">
             {typeLabel} Node
           </span>
-          <h1 className="font-editorial font-bold text-[28px] leading-tight text-ink">
+          <h1 className={`font-editorial font-bold text-[28px] leading-tight ${isDark ? 'text-dInk' : 'text-ink'}`}>
             {label}
           </h1>
         </div>
 
-        <div className="text-xs font-data text-muted uppercase tracking-wider">
+        <div className={`text-xs font-data uppercase tracking-wider ${isDark ? 'text-dMuted' : 'text-muted'}`}>
           {typeLabel} Node&nbsp;&nbsp;·&nbsp;&nbsp;Degree: {degree}&nbsp;&nbsp;·&nbsp;&nbsp;Betweenness: {betweenness}
         </div>
 
-        <p className="text-[15px] leading-relaxed font-body text-ink/80">
+        <p className={`text-[15px] leading-relaxed font-body ${isDark ? 'text-dInk/80' : 'text-ink/80'}`}>
           "{story}"
         </p>
       </div>
 
       {/* Tour controls */}
-      <div className="p-4 border-t border-border flex gap-2">
+      <div className={`p-4 border-t flex gap-2 ${isDark ? 'border-dBorder' : 'border-border'}`}>
         <button
           onClick={onStop}
-          className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md border border-border text-sm text-muted hover:bg-raised transition-colors"
+          className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-md border text-sm transition-colors ${isDark ? 'border-dBorder text-dMuted hover:bg-dRaised' : 'border-border text-muted hover:bg-raised'}`}
         >
           <Square size={12} />
           Stop
@@ -1064,31 +1201,31 @@ function App() {
   const headline = useRotatingHeadline(clusters);
 
   const refreshAllData = useCallback(() => {
-    const url = activeQuarter 
+    const url = activeQuarter
       ? `http://localhost:8000/api/clusters?quarter=${activeQuarter}`
       : 'http://localhost:8000/api/clusters';
     fetch(url)
       .then(res => res.json())
       .then(data => setClusters(data))
       .catch(err => console.error("Error fetching clusters:", err));
-      
+
     fetch('http://localhost:8000/api/active-domain')
       .then(res => res.json())
       .then(data => {
-         setActiveDomain(data.domain);
-         setTerminology(data.config.terminology);
+        setActiveDomain(data.domain);
+        setTerminology(data.config.terminology);
       })
-      .catch(() => {});
+      .catch(() => { });
 
     fetch('http://localhost:8000/api/segments')
       .then(res => res.json())
       .then(data => setSegments(data.segments))
       .catch(err => console.error("Error fetching segments:", err));
-      
+
     fetch('http://localhost:8000/api/upload/status')
       .then(res => res.json())
       .then(data => setDatasetName(data.dataset_name))
-      .catch(() => {});
+      .catch(() => { });
   }, [activeQuarter]);
 
   useEffect(() => {
@@ -1137,7 +1274,9 @@ function App() {
     if (!cy) return;
 
     // Collect hub nodes sorted by betweenness (most important first)
-    const hubs = cy.nodes().filter(n => n.data('type') === 'hub');
+    let hubs = cy.nodes().filter(n => n.data('type') === 'hub');
+    // Fallback: if no hubs, use all nodes
+    if (hubs.empty()) hubs = cy.nodes();
     if (hubs.empty()) return;
 
     const sorted = hubs.sort((a, b) => {
@@ -1183,19 +1322,21 @@ function App() {
     }
   }, []);
 
+  const isDark = graphTheme === 'dark';
+
   return (
-    <div className="flex h-screen w-full bg-shell overflow-hidden">
+    <div className={`flex h-screen w-full overflow-hidden ${isDark ? 'bg-dShell' : 'bg-shell'}`}>
 
       {/* === LEFT SIDEBAR (Icon-only default, expands to 280px) === */}
       <motion.aside
         animate={{ width: sidebarExpanded ? 260 : 56 }}
         transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-        className="bg-shell border-r border-border flex flex-col z-20 relative overflow-hidden shrink-0"
+        className={`border-r flex flex-col z-20 relative overflow-hidden shrink-0 ${isDark ? 'bg-dShell border-dBorder' : 'bg-shell border-border'}`}
       >
         {/* Expand/Collapse toggle */}
         <button
           onClick={() => setSidebarExpanded(!sidebarExpanded)}
-          className="absolute top-3 right-2 p-1 hover:bg-raised rounded text-muted z-30"
+          className={`absolute top-3 right-2 p-1 rounded z-30 ${isDark ? 'hover:bg-dRaised text-dMuted' : 'hover:bg-raised text-muted'}`}
         >
           {sidebarExpanded ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
         </button>
@@ -1206,7 +1347,7 @@ function App() {
             <motion.span
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              className="text-xs font-data text-muted tracking-wider uppercase"
+              className={`text-xs font-data tracking-wider uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}
             >
               T.D.E.
             </motion.span>
@@ -1221,8 +1362,11 @@ function App() {
             return (
               <button
                 key={item.id}
-                onClick={() => setActivePanel(item.id)}
-                className={`nav-item w-full ${isActive ? 'active' : ''}`}
+                onClick={() => {
+                  setActivePanel(item.id);
+                  if (item.id !== 'network') setSidebarExpanded(true);
+                }}
+                className={`nav-item w-full ${isActive ? 'active' : ''} ${isDark ? 'text-dMuted hover:bg-dRaised hover:text-dInk' : ''}`}
                 title={item.label}
               >
                 <Icon size={18} className="shrink-0" />
@@ -1245,10 +1389,10 @@ function App() {
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="p-3 border-t border-border"
+            className={`p-3 border-t ${isDark ? 'border-dBorder' : 'border-border'}`}
           >
             <div className="flex justify-between items-center">
-              <span className="text-[10px] font-data text-muted uppercase">Status</span>
+              <span className={`text-[10px] font-data uppercase ${isDark ? 'text-dMuted' : 'text-muted'}`}>Status</span>
               <span className="text-[10px] font-data text-bridge font-semibold">
                 {clusters?.health_status || '...'}
               </span>
@@ -1265,13 +1409,13 @@ function App() {
             animate={{ width: 280, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 400, damping: 35 }}
-            className="bg-shell border-r border-border overflow-y-auto overflow-x-hidden z-10 shrink-0"
+            className={`border-r overflow-y-auto overflow-x-hidden z-10 shrink-0 ${isDark ? 'bg-dShell border-dBorder' : 'bg-shell border-border'}`}
           >
-            {activePanel === 'upload' && <UploadPanel onUploadSuccess={handleUploadSuccess} />}
-            {activePanel === 'flow' && <FlowPanel graphRef={graphRef} terminology={terminology} />}
-            {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} terminology={terminology} />}
+            {activePanel === 'upload' && <UploadPanel onUploadSuccess={handleUploadSuccess} isDark={isDark} />}
+            {activePanel === 'flow' && <FlowPanel graphRef={graphRef} terminology={terminology} isDark={isDark} />}
+            {activePanel === 'recommender' && <RecommenderPanel graphRef={graphRef} terminology={terminology} isDark={isDark} />}
             {activePanel === 'segments' && (
-              <SegmentsPanel segmentsData={segments} terminology={terminology} />
+              <SegmentsPanel segmentsData={segments} terminology={terminology} isDark={isDark} />
             )}
           </motion.div>
         )}
@@ -1280,9 +1424,9 @@ function App() {
       {/* === MAIN CONTENT AREA === */}
       <main className="flex-1 flex flex-col relative min-w-0">
         {/* Top Bar */}
-        <header className="h-14 bg-shell border-b border-border flex px-5 items-center justify-between z-10 shrink-0">
+        <header className={`h-14 border-b flex px-5 items-center justify-between z-10 shrink-0 ${isDark ? 'bg-dShell border-dBorder' : 'bg-shell border-border'}`}>
           <div className="flex items-center gap-4">
-            <h1 className="font-editorial font-bold text-lg text-ink tracking-tight">
+            <h1 className={`font-editorial font-bold text-lg tracking-tight ${isDark ? 'text-dInk' : 'text-ink'}`}>
               Topological Data Engine
             </h1>
             {datasetName && (
@@ -1290,7 +1434,7 @@ function App() {
                 {datasetName.length > 25 ? datasetName.slice(0, 25) + '…' : datasetName}
               </span>
             )}
-            <div className="hidden md:block w-px h-6 bg-border"></div>
+            <div className={`hidden md:block w-px h-6 ${isDark ? 'bg-dBorder' : 'bg-border'}`}></div>
             <AnimatePresence mode="wait">
               <motion.p
                 key={headline}
@@ -1298,7 +1442,7 @@ function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.4 }}
-                className="hidden md:block text-xs text-muted font-body max-w-md truncate"
+                className={`hidden md:block text-xs font-body max-w-md truncate ${isDark ? 'text-dMuted' : 'text-muted'}`}
               >
                 {headline}
               </motion.p>
@@ -1309,27 +1453,27 @@ function App() {
             {/* Quick KPIs */}
             <div className="hidden lg:flex items-center gap-4 mr-4">
               <div className="text-right">
-                <div className="text-[10px] text-muted uppercase tracking-wider font-body">Nodes</div>
-                <div className="font-data text-sm font-semibold text-ink">
+                <div className={`text-[10px] uppercase tracking-wider font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>Nodes</div>
+                <div className={`font-data text-sm font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>
                   {clusters?.node_count ? <AnimatedCounter value={clusters.node_count} duration={1.5} /> : '—'}
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] text-muted uppercase tracking-wider font-body">Edges</div>
-                <div className="font-data text-sm font-semibold text-ink">
+                <div className={`text-[10px] uppercase tracking-wider font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>Edges</div>
+                <div className={`font-data text-sm font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>
                   {clusters?.edge_count ? <AnimatedCounter value={clusters.edge_count} duration={1.5} /> : '—'}
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-[10px] text-muted uppercase tracking-wider font-body">Density</div>
-                <div className="font-data text-sm font-semibold text-ink">
+                <div className={`text-[10px] uppercase tracking-wider font-body ${isDark ? 'text-dMuted' : 'text-muted'}`}>Density</div>
+                <div className={`font-data text-sm font-semibold ${isDark ? 'text-dInk' : 'text-ink'}`}>
                   {clusters?.network_density ? <AnimatedCounter value={clusters.network_density} duration={1.5} /> : '—'}
                 </div>
               </div>
             </div>
             <button
               onClick={() => setGraphTheme(t => t === 'light' ? 'dark' : 'light')}
-              className="flex items-center justify-center p-1.5 rounded-md border border-border text-muted hover:bg-raised transition-colors mr-2"
+              className={`flex items-center justify-center p-1.5 rounded-md border transition-colors mr-2 ${isDark ? 'border-dBorder text-dMuted hover:bg-dRaised' : 'border-border text-muted hover:bg-raised'}`}
               title="Toggle Graph Theme"
             >
               {graphTheme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
@@ -1349,9 +1493,10 @@ function App() {
           <NetworkGraph ref={graphRef} onNodeClick={handleNodeClick} quarter={activeQuarter} theme={graphTheme} dataVersion={dataVersion} />
 
           {/* Timeline Slider */}
-          <TimelineSlider 
-            activeQuarter={activeQuarter} 
-            onQuarterChange={(q) => setActiveQuarter(q)} 
+          <TimelineSlider
+            activeQuarter={activeQuarter}
+            onQuarterChange={(q) => setActiveQuarter(q)}
+            isDark={isDark}
           />
 
           {/* Right-side Inspector (hidden during tour) */}
@@ -1362,6 +1507,7 @@ function App() {
                 segments={segments}
                 terminology={terminology}
                 onClose={() => setSelectedNode(null)}
+                isDark={isDark}
               />
             )}
           </AnimatePresence>
@@ -1375,6 +1521,7 @@ function App() {
                 total={tourNodes.length}
                 onNext={advanceTour}
                 onStop={stopTour}
+                isDark={isDark}
               />
             )}
           </AnimatePresence>

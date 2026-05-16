@@ -27,10 +27,14 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     df_clean = df.dropna(subset=[item_col]).copy()
     
     print("Pivoting data to create transaction matrix...")
+    # Create a unique basket ID by combining entity and transaction
+    # This prevents global buckets like grouping the entire student body into '2023_FALL'
+    df_clean['basket_id'] = df_clean[entity_col].astype(str) + "_" + df_clean[txn_col].astype(str)
+    
     # Use groupby size so we do not require a unique item ID column
-    basket = (df_clean.groupby([txn_col, item_col])
+    basket = (df_clean.groupby(['basket_id', item_col])
               .size().unstack().reset_index().fillna(0)
-              .set_index(txn_col))
+              .set_index('basket_id'))
     
     basket_bool = (basket > 0).astype(int)
     
@@ -48,8 +52,9 @@ def run_association_rules(df: pd.DataFrame, min_support: float = 0.001, min_lift
     edges = co_matrix.stack().reset_index()
     edges.columns = ['antecedents', 'consequents', 'weight']
     
-    # Lowered to 2 co-purchases to surface more edges on small datasets
-    min_frequency = 2
+    # Scale min_frequency dynamically based on dataset size
+    # Allow larger datasets (up to 5000 rows) to keep min_frequency=1 to ensure visualization
+    min_frequency = 1 if len(df_clean) < 5000 else 2
     rules = edges[edges['weight'] >= min_frequency].copy()
     
     if rules.empty:
