@@ -4,7 +4,7 @@ A data engineering and visualization platform that maps e-commerce consumer beha
 
 ## 🚀 Overview
 
-This platform transforms raw transaction data from the [Olist Brazilian E-Commerce Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) into a live, interactive product network graph. It identifies which product categories are most frequently bought together, calculates centrality metrics for each category (hub, bridge, community), and surfaces those insights via a React dashboard with Cytoscape.js.
+This platform transforms raw transaction data from the [Olist Brazilian E-Commerce Dataset](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) into a live, interactive product network graph. It identifies which product categories are most frequently bought together, calculates centrality metrics for each category (hub, bridge, community), and surfaces those insights via a React dashboard with Cytoscape.js
 
 - **Backend:** FastAPI · Pandas · NumPy · NetworkX · Scikit-learn · Docker
 - **Frontend:** React · Vite · Tailwind CSS · Cytoscape.js · Framer Motion
