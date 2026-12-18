@@ -21,7 +21,7 @@ This platform transforms raw transaction data from the [Olist Brazilian E-Commer
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/idrissa-abd1/topological-dashboard
+git clone https://github.com/Vagif-Nabiev/topological-dashboard
 cd topological-dashboard
 ```
 
