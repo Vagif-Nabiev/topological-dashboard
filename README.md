@@ -1,6 +1,6 @@
 # Topological Dashboard: E-Commerce Network Analysis
 
-A data engineering and visualization platform that maps e-commerce consumer behavior into interactive topological graphs using co-occurrence analysis, RFM segmentation, and community detection via graph theory.
+A data engineering and visualization platform that maps e-commerce consumer behavior into interactive topological graphs using co-occurrence analysis, RFM segmentation, and community detection via graph theory. 
 
 ## 🚀 Overview
 
